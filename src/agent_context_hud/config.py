@@ -13,7 +13,7 @@ DEFAULTS: Dict[str, Any] = {
     "follow_source": "any",      # "any" or one of SOURCES
     "pinned": None,              # "<source>:<session_id>" or None
     "compact": False,
-    "opacity": 0.97,
+    "opacity": 1.0,
     "x": None,                   # window top-left, None = top-right corner
     "y": None,
     "max_age_hours": 72,         # sessions idle longer than this are not shown

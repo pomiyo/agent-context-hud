@@ -1,51 +1,83 @@
 """The floating window. Tkinter only, so one code path covers Windows, macOS and Linux (X11/XWayland).
 
 Drag to move · double-click for compact mode · right-click for the menu.
+
+Look: a dark rounded panel (macOS: real transparency + system shadow; Windows 11: DWM rounded
+corners; Linux: square with a hairline edge), one hero number (context %), pill-shaped bars, a calm
+accent that only turns amber/red near a limit, and every row aligned on a shared text baseline.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import socket
 import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 from agent_context_hud import paths
 from agent_context_hud.collectors import collect_all
 from agent_context_hud.config import SOURCES, Config
 from agent_context_hud.model import (
-    SOURCE_LABELS, Snapshot, fmt_age, fmt_pct, fmt_tokens, reset_text,
+    SOURCE_LABELS, Limit, Snapshot, fmt_age, fmt_duration, fmt_clock, fmt_tokens,
 )
 
 log = logging.getLogger(__name__)
 
-BG = "#1b1c21"
-BORDER = "#3a3c46"
-FG = "#f2f3f5"
-DIM = "#a6a9b4"
-FAINT = "#6e717c"
-TRACK = "#363842"
-MARK = "#e9e9ee"
-GREEN, YELLOW, ORANGE, RED = "#34c759", "#ffd60a", "#ff9f0a", "#ff453a"
-SOURCE_COLORS = {"hermes": "#b48cff", "claude-code": "#e08a63", "codex": "#69b7ff", "antigravity": "#3ddc97"}
+# ----------------------------------------------------------------------------- theme
 
-WIDTH = 330
-PAD = 12
+PANEL = "#16171c"
+EDGE = "#2c2e36"
+TEXT = "#f3f4f6"
+TEXT2 = "#a3a7b2"
+TEXT3 = "#6c707b"
+TRACK = "#292b33"
+DIVIDER = "#23252c"
+ACCENT = "#7aa7ff"
+AMBER = "#ffb224"
+RED = "#ff5d5d"
+SOURCE_COLORS = {"hermes": "#b794f6", "claude-code": "#e8916b", "codex": "#5cc8e8", "antigravity": "#5edb9c"}
+
+WIDTH = 300
+PAD = 16
+RADIUS = 14
 COLLECT_EVERY_S = 2.0
-RESET_GLYPH = "»" if paths.IS_WINDOWS else "↻"
+RESET_WORD = "resets" if paths.IS_WINDOWS else "↻"
+FONT_PREFS = ("Inter", "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "Cantarell", "Ubuntu", "Noto Sans")
 
 
 def level_color(f: float) -> str:
+    """Accent while comfortable; amber from 70%, red from 90% (of the limit / compaction point)."""
     if f >= 0.9:
         return RED
     if f >= 0.7:
-        return ORANGE
-    if f >= 0.5:
-        return YELLOW
-    return GREEN
+        return AMBER
+    return ACCENT
+
+
+def hero_color(f: float) -> str:
+    return RED if f >= 0.9 else AMBER if f >= 0.7 else TEXT
+
+
+def pct_text(fraction: float) -> str:
+    p = fraction * 100
+    return f"{p:.1f}" if 0 < p < 10 else f"{p:.0f}"
+
+
+def reset_phrase(resets_at: Optional[float], now: float, short: bool = False) -> str:
+    if not resets_at:
+        return ""
+    left = resets_at - now
+    if left <= 0:
+        return "reset" if short else f"reset at {fmt_clock(resets_at)}"
+    if short:
+        return f"{RESET_WORD} {fmt_duration(left)}"
+    if left < 86400:
+        return f"{RESET_WORD} {fmt_duration(left)} · {fmt_clock(resets_at)}"
+    return f"{RESET_WORD} {fmt_clock(resets_at, with_day=True)}"
 
 
 def fix_tcl_env() -> None:
@@ -81,6 +113,7 @@ class HUD:
         self.snaps: List[Snapshot] = []
         self.errors: Dict[str, str] = {}
         self._stop = threading.Event()
+        self._quit_requested = False
 
         if paths.IS_WINDOWS:
             try:
@@ -95,40 +128,41 @@ class HUD:
         self.root.withdraw()
         self.root.title("Agent Context HUD")
         self.root.overrideredirect(True)
-        self.root.configure(bg=BG)
         try:
             self.root.attributes("-topmost", True)
             self.root.attributes("-alpha", float(cfg.get("opacity") or 0.97))
         except tk.TclError:
             pass
+
+        # Rounded panel: macOS rounds the window's own layer (see macos.shape_window); Windows 11 asks
+        # DWM for rounded corners; elsewhere the panel is square with a hairline edge.
+        self.shaped = paths.IS_MAC
+        self._radius = -1.0
+        self.root.configure(bg=PANEL)
+        canvas_bg = PANEL
+
         self.scale = max(1.0, float(self.root.winfo_fpixels("1i")) / 96.0) if not paths.IS_MAC else 1.0
-        self.width = int(WIDTH * self.scale)
-        self.pad = int(PAD * self.scale)
+        self.W = round(WIDTH * self.scale)
+        self.P = round(PAD * self.scale)
+        self._fonts()
 
-        family = tkfont.nametofont("TkDefaultFont").actual("family")
-        def mk(size: int, weight: str = "normal") -> tkfont.Font:
-            return tkfont.Font(root=self.root, family=family, size=size if paths.IS_MAC else size - 2, weight=weight)
-        self.f_head = mk(13, "bold")
-        self.f_big = mk(14, "bold")
-        self.f_body = mk(12)
-        self.f_bodyb = mk(12, "bold")
-        self.f_small = mk(11)
-        self.f_tiny = mk(10)
-
-        self.canvas = tk.Canvas(self.root, bg=BG, bd=0, highlightthickness=1,
-                                highlightbackground=BORDER, highlightcolor=BORDER)
+        edge = 0 if (self.shaped or paths.IS_WINDOWS) else 1
+        self.canvas = tk.Canvas(self.root, bg=canvas_bg, bd=0, highlightthickness=edge,
+                                highlightbackground=EDGE, highlightcolor=EDGE)
         self.canvas.pack(fill="both", expand=True)
-        for widget in (self.canvas,):
-            widget.bind("<ButtonPress-1>", self._press)
-            widget.bind("<B1-Motion>", self._drag)
-            widget.bind("<ButtonRelease-1>", self._release)
-            widget.bind("<Double-Button-1>", lambda e: self.toggle_compact())
-            widget.bind("<Button-3>", self._menu)
-            if paths.IS_MAC:
-                widget.bind("<Button-2>", self._menu)
-                widget.bind("<Control-Button-1>", self._menu)
+        c = self.canvas
+        c.bind("<ButtonPress-1>", self._press)
+        c.bind("<B1-Motion>", self._drag)
+        c.bind("<ButtonRelease-1>", self._release)
+        c.bind("<Double-Button-1>", lambda e: self.toggle_compact())
+        c.bind("<Button-3>", self._menu)
+        if paths.IS_MAC:
+            c.bind("<Button-2>", self._menu)
+            c.bind("<Control-Button-1>", self._menu)
         self._drag_off = (0, 0)
         self._placed = False
+        self._placed_polished = False
+        self._size: Tuple[int, int] = (0, 0)
         self._last_topmost = 0.0
 
         self.v_mode = tk.StringVar(self.root, cfg.get("mode") or "latest")
@@ -139,6 +173,32 @@ class HUD:
 
         threading.Thread(target=self._collect_loop, name="collect", daemon=True).start()
         threading.Thread(target=self._control_loop, name="control", daemon=True).start()
+
+    def _fonts(self) -> None:
+        families = set(tkfont.families(self.root))
+        family = tkfont.nametofont("TkDefaultFont").actual("family")
+        if not paths.IS_MAC:  # macOS's default is already the system font (SF)
+            family = next((f for f in FONT_PREFS if f in families), family)
+
+        def mk(px: float, bold: bool = False) -> tkfont.Font:
+            return tkfont.Font(root=self.root, family=family, size=-round(px * self.scale),
+                               weight="bold" if bold else "normal")
+
+        self.f_src = mk(11, True)
+        self.f_age = mk(10.5)
+        self.f_model = mk(14.5, True)
+        self.f_meta = mk(11)
+        self.f_hero = mk(34, True)
+        self.f_hero_pct = mk(17, True)
+        self.f_amount = mk(13, True)
+        self.f_amount_dim = mk(13)
+        self.f_note = mk(10.5)
+        self.f_label = mk(11.5)
+        self.f_value = mk(11.5, True)
+        self.f_row_pct = mk(17, True)
+        self.f_row_pct_sm = mk(10.5, True)
+        self.f_pill_pct = mk(14, True)
+        self.f_pill_pct_sm = mk(10, True)
 
     # ------------------------------------------------------------------ threads
 
@@ -168,7 +228,7 @@ class HUD:
                         conn.sendall(b"pong")
                     elif cmd == b"quit":
                         conn.sendall(b"bye")
-                        self.root.after(0, self.quit)
+                        self._quit_requested = True  # Tk is not thread-safe: the main tick acts on it
                 except OSError:
                     pass
 
@@ -184,6 +244,7 @@ class HUD:
     def _release(self, _e: tk.Event) -> None:
         self.cfg["x"], self.cfg["y"] = self.root.winfo_x(), self.root.winfo_y()
         self.cfg.save()
+        self._cfg_mtime = self._config_mtime()
 
     def _work_area(self) -> tuple:
         """(left, top, right, bottom) of the usable screen area: excludes the Dock/menu bar on
@@ -208,32 +269,72 @@ class HUD:
 
     def _default_xy(self, w: int) -> tuple:
         left, top, right, _bottom = self._work_area()
-        margin = int(14 * self.scale)
+        margin = round(14 * self.scale)
         return max(left, right - w - margin), top + margin
 
     def place(self, w: int, h: int) -> None:
-        x, y = self.cfg.get("x"), self.cfg.get("y")
-        if not isinstance(x, int) or not isinstance(y, int) or not self._on_screen(x, y, w):
-            x, y = self._default_xy(w)
         if not self._placed:
+            x, y = self.cfg.get("x"), self.cfg.get("y")
+            if not isinstance(x, int) or not isinstance(y, int) or not self._on_screen(x, y, w):
+                x, y = self._default_xy(w)
+            left, _top, right, _bottom = self._work_area()
+            x = max(left, min(x, right - w))
             self.root.geometry(f"{w}x{h}+{x}+{y}")
             self.root.deiconify()
             self.root.lift()
             self._placed = True
+            self._size = (w, h)
+            self.root.after(150, self._platform_polish)
+        elif (w, h) != self._size:
+            ow, _oh = self._size
+            x, y = self.root.winfo_x(), self.root.winfo_y()
+            left, _top, right, _bottom = self._work_area()
+            if x + ow >= right - self.s(60):  # docked on the right: keep the right edge where it is
+                x = x + ow - w
+            x = max(left, min(x, right - w))
+            self._size = (w, h)
+            self.root.geometry(f"{w}x{h}+{x}+{y}")
+            if (self.cfg.get("x"), self.cfg.get("y")) != (x, y):
+                self.cfg["x"], self.cfg["y"] = x, y
+                self.cfg.save()
+                self._cfg_mtime = self._config_mtime()
             if paths.IS_MAC:
-                self.root.after(200, self._mac_float)
-        else:
-            self.root.geometry(f"{w}x{h}")
+                self.root.after(30, self._mac_shadow)
 
     def _on_screen(self, x: int, y: int, w: int) -> bool:
         vw, vh = self.root.winfo_vrootwidth(), self.root.winfo_vrootheight()
         sw, sh = max(vw, self.root.winfo_screenwidth()), max(vh, self.root.winfo_screenheight())
         return -w + 40 < x < sw - 40 and -10 < y < sh - 30 if sw > 0 else True
 
-    def _mac_float(self) -> None:
+    def _platform_polish(self) -> None:
+        if paths.IS_MAC:
+            from agent_context_hud import macos
+
+            macos.make_floating()
+            self._placed_polished = True
+            self._radius = -1.0  # next render applies the corner radius for the current view
+        elif paths.IS_WINDOWS:
+            self._win_round()
+
+    def _mac_shadow(self) -> None:
         from agent_context_hud import macos
 
-        macos.make_floating()
+        macos.refresh_shadow()
+
+    def _win_round(self) -> None:
+        """Windows 11: ask DWM for rounded corners and a hairline border (ignored on Windows 10)."""
+        try:
+            import ctypes
+
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()  # type: ignore[attr-defined]
+            dwm = ctypes.windll.dwmapi  # type: ignore[attr-defined]
+            pref = ctypes.c_int(2)  # DWMWCP_ROUND
+            dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(pref), ctypes.sizeof(pref))
+            r, g, b = int(EDGE[1:3], 16), int(EDGE[3:5], 16), int(EDGE[5:7], 16)
+            color = ctypes.c_uint(r | (g << 8) | (b << 16))
+            dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(color), ctypes.sizeof(color))
+        except Exception:
+            pass
 
     def move_to_corner(self) -> None:
         self.root.update_idletasks()
@@ -249,6 +350,7 @@ class HUD:
     def _set(self, key: str, value: object) -> None:
         self.cfg[key] = value
         self.cfg.save()
+        self._cfg_mtime = self._config_mtime()
         self.render()
 
     def quit(self) -> None:
@@ -292,7 +394,7 @@ class HUD:
         m.add_checkbutton(label="Compact (double-click)", variable=self.v_compact,
                           command=lambda: self._set("compact", self.v_compact.get()))
         op = tk.Menu(m, tearoff=0)
-        for v in (1.0, 0.95, 0.85, 0.75, 0.6):
+        for v in (1.0, 0.97, 0.9, 0.8, 0.7):
             op.add_radiobutton(label=f"{int(v * 100)}%", variable=self.v_opacity, value=v,
                                command=lambda v=v: self._opacity(v))
         m.add_cascade(label="Opacity", menu=op)
@@ -317,8 +419,8 @@ class HUD:
         self._set("opacity", v)
 
     def _open_data(self) -> None:
-        import subprocess
         import os
+        import subprocess
 
         folder = str(paths.home())
         if paths.IS_WINDOWS:
@@ -349,9 +451,12 @@ class HUD:
                 out.append(s)
         return out
 
-    # ------------------------------------------------------------------ drawing
+    # ------------------------------------------------------------------ main tick
 
     def tick(self) -> None:
+        if self._quit_requested:
+            self.quit()
+            return
         try:
             self._reload_config_if_changed()
             self.render()
@@ -390,184 +495,263 @@ class HUD:
         except tk.TclError:
             pass
 
+    # ------------------------------------------------------------------ drawing primitives
+
+    def s(self, v: float) -> int:
+        return round(v * self.scale)
+
     def fit(self, text: str, font: tkfont.Font, width: int) -> str:
         if font.measure(text) <= width:
             return text
         while text and font.measure(text + "…") > width:
             text = text[:-1]
-        return text + "…"
+        return text.rstrip(" ·") + "…"
 
-    def text(self, x: int, y: int, s: str, font: tkfont.Font, fill: str = FG, anchor: str = "nw") -> None:
-        self.canvas.create_text(x, y, text=s, font=font, fill=fill, anchor=anchor)
+    def asc(self, f: tkfont.Font) -> int:
+        return f.metrics("ascent")
 
-    def bar(self, x: int, y: int, w: int, h: int, frac: float, color: str, marker: Optional[float] = None) -> None:
-        c = self.canvas
-        c.create_rectangle(x, y, x + w, y + h, fill=TRACK, outline="")
-        fw = max(2, int(w * min(1.0, max(0.0, frac))))
-        c.create_rectangle(x, y, x + fw, y + h, fill=color, outline="")
+    def desc(self, f: tkfont.Font) -> int:
+        return f.metrics("descent")
+
+    def text(self, x: float, base: float, s: str, font: tkfont.Font, fill: str = TEXT, right: bool = False) -> int:
+        """Draw text with its baseline at `base` (left- or right-aligned at x); returns its width."""
+        self.canvas.create_text(x, base - self.asc(font), text=s, font=font, fill=fill, anchor="ne" if right else "nw")
+        return font.measure(s)
+
+    def round_rect(self, x1: float, y1: float, x2: float, y2: float, r: float, **kw) -> None:
+        r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
+        pts: List[float] = []
+        for cx, cy, a0 in ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180)):
+            for i in range(0, 91, 9):
+                a = math.radians(a0 + i)
+                pts += [cx + r * math.cos(a), cy + r * math.sin(a)]
+        self.canvas.create_polygon(pts, **kw)
+
+    def pill(self, x: float, y: float, w: float, h: float, frac: float, color: str,
+             marker: Optional[float] = None) -> None:
+        """Rounded progress bar; `marker` (0..1) draws a notch, e.g. the auto-compaction point."""
+        c, r = self.canvas, h / 2
+        c.create_line(x + r, y + r, x + w - r, y + r, width=h, capstyle="round", fill=TRACK)
+        if frac > 0:
+            end = x + max(h + 0.5, w * min(1.0, frac))
+            c.create_line(x + r, y + r, end - r, y + r, width=h, capstyle="round", fill=color)
         if marker is not None and 0 < marker < 1:
-            mx = x + int(w * marker)
-            c.create_rectangle(mx - 1, y - 3, mx + 1, y + h + 3, fill=MARK, outline="")
+            mx = x + w * marker
+            c.create_line(mx, y - self.s(1), mx, y + h + self.s(1), width=self.s(4), fill=PANEL)
+            c.create_line(mx, y - self.s(3), mx, y + h + self.s(3), width=max(1.5, self.scale * 1.5),
+                          fill=TEXT, capstyle="round")
 
-    def lh(self, font: tkfont.Font) -> int:
-        return font.metrics("linespace")
+    def dot(self, cx: float, cy: float, r: float, color: str) -> None:
+        self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill=color, outline="")
+
+    def panel(self, w: int, h: int, radius: float) -> None:
+        if self.shaped:
+            self.round_rect(0.5, 0.5, w - 0.5, h - 0.5, radius, fill=PANEL, outline=EDGE, width=1)
+
+    # ------------------------------------------------------------------ views
 
     def render(self) -> None:
         self.canvas.delete("all")
         mode = self.cfg.get("mode") or "latest"
         if mode == "all":
             rows = self.per_tool()
-            if rows:
-                w, h = self.draw_all(rows)
-            else:
-                w, h = self.draw_empty()
+            w, h, r = self.view_all(rows) if rows else self.view_empty()
         else:
             s = self.chosen()
             if s is None:
-                w, h = self.draw_empty()
+                w, h, r = self.view_empty()
             elif self.cfg.get("compact"):
-                w, h = self.draw_compact(s)
+                w, h, r = self.view_compact(s)
             else:
-                w, h = self.draw_full(s)
+                w, h, r = self.view_card(s)
         self.place(w, h)
+        if self.shaped and self._placed_polished and abs(r - self._radius) > 0.1:
+            from agent_context_hud import macos
 
-    def draw_empty(self) -> tuple:
-        p, y = self.pad, self.pad
-        self.text(p, y, "Agent Context HUD", self.f_head)
-        y += self.lh(self.f_head) + 4
-        self.text(p, y, "Waiting for activity from Claude Code, Codex,", self.f_small, DIM)
-        y += self.lh(self.f_small)
-        self.text(p, y, "Antigravity or Hermes…", self.f_small, DIM)
-        y += self.lh(self.f_small) + 2
-        self.text(p, y, "Run `context-hud doctor` to check the feeds", self.f_tiny, FAINT)
-        y += self.lh(self.f_tiny)
-        return self.width, y + self.pad
+            self._radius = r
+            macos.shape_window(r)
 
-    def _limits_rows(self, s: Snapshot, y: int, now: float) -> int:
-        p, inner = self.pad, self.width - 2 * self.pad
-        if s.limits:
-            for lim in s.limits[:4]:
-                frac = (lim.used_percent or 0) / 100
-                self.text(p, y, self.fit(lim.label, self.f_body, int(62 * self.scale)), self.f_body, DIM)
-                bx = p + int(66 * self.scale)
-                bh = max(4, int(5 * self.scale))
-                self.bar(bx, y + self.lh(self.f_body) // 2 - bh // 2, int(54 * self.scale), bh, frac, level_color(frac))
-                pct = "?" if lim.used_percent is None else f"{lim.used_percent:.0f}%"
-                self.text(bx + int(96 * self.scale), y, pct, self.f_bodyb, FG, anchor="ne")
-                rt = reset_text(lim.resets_at, now)
-                self.text(p + inner, y, self.fit(rt, self.f_small, int(150 * self.scale)), self.f_small, DIM, anchor="ne")
-                y += self.lh(self.f_body) + 3
-            if s.limits_as_of and now - s.limits_as_of > 15 * 60:
-                self.text(p, y, f"limits as of {fmt_age(now - s.limits_as_of)}", self.f_tiny, FAINT)
-                y += self.lh(self.f_tiny)
-        else:
-            note = s.limits_note or "No plan limits reported"
-            self.text(p, y, self.fit(note, self.f_small, inner), self.f_small, FAINT)
-            y += self.lh(self.f_small)
-        return y
+    def _header(self, s: Snapshot, y: float, now: float) -> float:
+        P, W = self.P, self.W
+        base = y + self.asc(self.f_src)
+        live = now - s.updated_at < 180
+        brand = SOURCE_COLORS.get(s.source, TEXT2)
+        self.dot(P + self.s(3.5), base - self.asc(self.f_src) * 0.36, self.s(3.5), brand if live else TEXT3)
+        self.text(P + self.s(13), base, s.source_label, self.f_src, brand)
+        self.text(W - P, base, fmt_age(now - s.updated_at), self.f_age, TEXT3, right=True)
+        return base + self.desc(self.f_src)
 
-    def draw_full(self, s: Snapshot) -> tuple:
+    def view_card(self, s: Snapshot) -> Tuple[int, int, float]:
         now = time.time()
-        p, inner = self.pad, self.width - 2 * self.pad
-        y = p
-        age = now - s.updated_at
-        live = age < 180
-        dot = level_color(s.pressure) if live else FAINT
-        r = max(3, int(4 * self.scale))
-        cy = y + self.lh(self.f_head) // 2
-        self.canvas.create_oval(p, cy - r, p + 2 * r, cy + r, fill=dot, outline="")
-        src = f"{s.source_label}" + (f" · {s.provider}" if s.provider and s.source == "hermes" else "")
-        src_w = self.f_small.measure(src)
-        self.text(p + inner, y + 2, src, self.f_small, SOURCE_COLORS.get(s.source, DIM), anchor="ne")
-        self.text(p + 2 * r + 6, y, self.fit(s.model, self.f_head, inner - src_w - 2 * r - 16), self.f_head)
-        y += self.lh(self.f_head) + 1
-        meta = " · ".join(x for x in (s.title, s.surface, fmt_age(age)) if x)
-        self.text(p, y, self.fit(meta, self.f_tiny, inner), self.f_tiny, FAINT)
-        y += self.lh(self.f_tiny) + 6
+        P, W = self.P, self.W
+        inner = W - 2 * P
+        y = self._header(s, P - self.s(1), now) + self.s(5)
 
-        self.text(p, y + 2, "Context", self.f_body, DIM)
-        pct_s = fmt_pct(s.fraction)
-        self.text(p + inner, y + 2, pct_s, self.f_small, DIM, anchor="ne")
+        base = y + self.asc(self.f_model)
+        self.text(P, base, self.fit(s.model, self.f_model, inner), self.f_model, TEXT)
+        y = base + self.desc(self.f_model)
+        meta = " · ".join(x for x in (s.title, s.surface) if x)
+        if meta:
+            base = y + self.s(1) + self.asc(self.f_meta)
+            self.text(P, base, self.fit(meta, self.f_meta, inner), self.f_meta, TEXT3)
+            y = base + self.desc(self.f_meta)
+
+        # hero: context percentage + amount
+        y += self.s(12)
+        base = y + self.asc(self.f_hero) - self.s(4)
+        hc = hero_color(s.pressure)
+        nw = self.text(P, base, pct_text(s.fraction), self.f_hero, hc)
+        self.text(P + nw + self.s(1), base, "%", self.f_hero_pct, hc)
         approx = "≈" if s.context_estimated else ""
-        amount = f"{fmt_tokens(s.context_used)} / {approx}{fmt_tokens(s.context_max)}"
-        self.text(p + inner - self.f_small.measure(pct_s) - 8, y, amount, self.f_big, FG, anchor="ne")
-        y += self.lh(self.f_big) + 4
+        dim_w = self.text(W - P, base, f" / {approx}{fmt_tokens(s.context_max)}", self.f_amount_dim, TEXT2, right=True)
+        self.text(W - P - dim_w, base, fmt_tokens(s.context_used), self.f_amount, TEXT, right=True)
+        self.text(W - P, base - self.asc(self.f_amount) - self.s(5), "context", self.f_note, TEXT3, right=True)
+        y = base + self.s(10)
+
         marker = (s.compact_at / s.context_max) if (s.compact_at and s.context_max) else None
-        self.bar(p, y + 3, inner, max(5, int(6 * self.scale)), s.fraction, level_color(s.pressure), marker)
-        y += max(5, int(6 * self.scale)) + 10
+        bh = self.s(8)
+        self.pill(P, y, inner, bh, s.fraction, level_color(s.pressure), marker)
+        y += bh + self.s(8)
+
         if s.compact_at:
             left = max(0, s.compact_at - s.context_used)
             tilde = "≈" if s.compact_estimated else ""
-            line = f"auto-compacts at {tilde}{fmt_tokens(s.compact_at)} · {fmt_tokens(left)} to go"
+            note = f"Auto-compacts at {tilde}{fmt_tokens(s.compact_at)} · {fmt_tokens(left)} to go"
         else:
-            line = f"{fmt_tokens(max(0, s.context_max - s.context_used))} left in the window"
-        self.text(p, y, line, self.f_tiny, FAINT)
-        y += self.lh(self.f_tiny) + 6
-        self.canvas.create_line(p, y, p + inner, y, fill=BORDER)
-        y += 7
-        y = self._limits_rows(s, y, now)
-        return self.width, y + p - 2
+            note = f"{fmt_tokens(max(0, s.context_max - s.context_used))} left in the window"
+        base = y + self.asc(self.f_note)
+        self.text(P, base, self.fit(note, self.f_note, inner), self.f_note, TEXT3)
+        y = base + self.desc(self.f_note) + self.s(12)
 
-    def _compact_line(self, s: Snapshot, now: float) -> str:
-        parts = [f"{fmt_tokens(s.context_used)}/{fmt_tokens(s.context_max)}", fmt_pct(s.fraction)]
+        self.canvas.create_line(P, y, W - P, y, fill=DIVIDER)
+        y += self.s(11)
+        y = self._limits(s, y, now)
+        return W, round(y + P - self.s(4)), RADIUS * self.scale
+
+    def _limits(self, s: Snapshot, y: float, now: float) -> float:
+        P, W = self.P, self.W
+        inner = W - 2 * P
+        shown = [lim for lim in s.limits if lim.used_percent is not None][:4]
+        if not shown:
+            note = s.limits_note or "No plan limits reported"
+            base = y + self.asc(self.f_note)
+            self.text(P, base, self.fit(note, self.f_note, inner), self.f_note, TEXT3)
+            return base + self.desc(self.f_note) + self.s(4)
+        for i, lim in enumerate(shown):
+            frac = (lim.used_percent or 0) / 100
+            base = y + self.asc(self.f_label)
+            lw = self.text(P, base, lim.label, self.f_label, TEXT2)
+            pw = self.text(W - P, base, f"{lim.used_percent:.0f}%", self.f_value, hero_color(frac), right=True)
+            rt = reset_phrase(lim.resets_at, now)
+            room = inner - lw - pw - self.s(22)
+            self.text(W - P - pw - self.s(10), base, self.fit(rt, self.f_note, room), self.f_note, TEXT3, right=True)
+            y = base + self.desc(self.f_label) + self.s(5)
+            bh = self.s(4)
+            self.pill(P, y, inner, bh, frac, level_color(frac))
+            y += bh + self.s(11)
+        if s.limits_as_of and now - s.limits_as_of > 15 * 60:
+            base = y + self.asc(self.f_note) - self.s(3)
+            self.text(P, base, f"Limits as of {fmt_age(now - s.limits_as_of)}", self.f_note, TEXT3)
+            y = base + self.desc(self.f_note) + self.s(6)
+        return y - self.s(7)
+
+    def view_compact(self, s: Snapshot) -> Tuple[int, int, float]:
+        now = time.time()
+        H = self.s(34)
+        base = H / 2 + (self.asc(self.f_pill_pct) - self.desc(self.f_pill_pct)) / 2
+        x = self.s(14)
+        brand = SOURCE_COLORS.get(s.source, TEXT2)
+        self.dot(x + self.s(3.5), H / 2, self.s(3.5), brand)
+        x += self.s(14)
+        hc = hero_color(s.pressure)
+        x += self.text(x, base, pct_text(s.fraction), self.f_pill_pct, hc)
+        x += self.text(x + self.s(1), base, "%", self.f_pill_pct_sm, hc) + self.s(9)
+        bw, bh = self.s(46), self.s(5)
+        self.pill(x, H / 2 - bh / 2, bw, bh, s.fraction, level_color(s.pressure),
+                  (s.compact_at / s.context_max) if (s.compact_at and s.context_max) else None)
+        x += bw + self.s(10)
+        x += self.text(x, base, f"{fmt_tokens(s.context_used)} / {fmt_tokens(s.context_max)}", self.f_meta, TEXT2)
         lim = next((l for l in s.limits if l.used_percent is not None), None)
         if lim:
-            rt = reset_text(lim.resets_at, now, short=True)
-            parts.append(f"{lim.label} {lim.used_percent:.0f}%" + (f" {RESET_GLYPH} {rt}" if rt else ""))
-        return "  ·  ".join(parts)
+            x += self.s(9)
+            self.dot(x + self.s(1.5), H / 2, self.s(1.5), TEXT3)
+            x += self.s(12)
+            x += self.text(x, base, f"{lim.label} ", self.f_meta, TEXT3)
+            x += self.text(x, base, f"{lim.used_percent:.0f}%", self.f_value, hero_color(lim.used_percent / 100))
+            rt = reset_phrase(lim.resets_at, now, short=True)
+            if rt:
+                x += self.text(x, base, f"  {rt}", self.f_meta, TEXT3)
+        return round(x + self.s(16)), H, H / 2
 
-    def draw_compact(self, s: Snapshot) -> tuple:
+    def view_all(self, rows: List[Snapshot]) -> Tuple[int, int, float]:
         now = time.time()
-        p = self.pad
-        y = max(6, int(7 * self.scale))
-        r = max(3, int(4 * self.scale))
-        cy = y + self.lh(self.f_bodyb) // 2
-        self.canvas.create_oval(p, cy - r, p + 2 * r, cy + r, fill=level_color(s.pressure), outline="")
-        x = p + 2 * r + 7
-        tag = s.source_label
-        self.text(x, y, tag, self.f_small, SOURCE_COLORS.get(s.source, DIM))
-        x += self.f_small.measure(tag) + 8
-        line = self._compact_line(s, now)
-        self.text(x, y, line, self.f_bodyb)
-        x += self.f_bodyb.measure(line)
-        return x + p, y + self.lh(self.f_bodyb) + max(6, int(7 * self.scale))
-
-    def draw_all(self, rows: List[Snapshot]) -> tuple:
-        now = time.time()
-        p, inner = self.pad, self.width - 2 * self.pad
-        y = p - 2
+        P, W = self.P, self.W
+        inner = W - 2 * P
+        y = P - self.s(1)
         for i, s in enumerate(rows):
             if i:
-                y += 4
-                self.canvas.create_line(p, y, p + inner, y, fill=BORDER)
-                y += 6
-            age = now - s.updated_at
-            head = s.source_label
-            self.text(p, y, head, self.f_bodyb, SOURCE_COLORS.get(s.source, FG))
-            hx = p + self.f_bodyb.measure(head) + 8
-            agetxt = fmt_age(age)
-            self.text(p + inner, y + 1, agetxt, self.f_tiny, FAINT, anchor="ne")
-            room = inner - (hx - p) - self.f_tiny.measure(agetxt) - 10
-            self.text(hx, y + 1, self.fit(f"{s.model} · {s.title or s.surface}", self.f_small, room), self.f_small, DIM)
-            y += self.lh(self.f_bodyb) + 3
-            bw = int(90 * self.scale)
-            bh = max(4, int(5 * self.scale))
-            marker = (s.compact_at / s.context_max) if (s.compact_at and s.context_max) else None
-            self.bar(p, y + self.lh(self.f_small) // 2 - bh // 2, bw, bh, s.fraction, level_color(s.pressure), marker)
+                y += self.s(11)
+                self.canvas.create_line(P, y, W - P, y, fill=DIVIDER)
+                y += self.s(11)
+            # line 1: tool · model · age
+            base = y + self.asc(self.f_src)
+            live = now - s.updated_at < 180
+            brand = SOURCE_COLORS.get(s.source, TEXT2)
+            self.dot(P + self.s(3.5), base - self.asc(self.f_src) * 0.36, self.s(3.5), brand if live else TEXT3)
+            sw = self.text(P + self.s(13), base, s.source_label, self.f_src, brand)
+            aw = self.text(W - P, base, fmt_age(now - s.updated_at), self.f_age, TEXT3, right=True)
+            mx = P + self.s(13) + sw + self.s(8)
+            self.text(mx, base, self.fit(s.model, self.f_meta, W - P - aw - self.s(10) - mx), self.f_meta, TEXT2)
+            y = base + self.desc(self.f_src) + self.s(6)
+            # line 2: % · bar · amount
+            base = y + self.asc(self.f_row_pct) - self.s(2)
+            hc = hero_color(s.pressure)
+            nw = self.text(P, base, pct_text(s.fraction), self.f_row_pct, hc)
+            nw += self.text(P + nw + self.s(1), base, "%", self.f_row_pct_sm, hc) + self.s(1)
             approx = "≈" if s.context_estimated else ""
-            ctx_txt = f"{fmt_tokens(s.context_used)}/{approx}{fmt_tokens(s.context_max)} {fmt_pct(s.fraction)}"
-            ctx_x = p + bw + 8
-            self.text(ctx_x, y, ctx_txt, self.f_small, FG)
-            lim = next((l for l in s.limits if l.used_percent is not None), None)
-            if lim:
-                rt = reset_text(lim.resets_at, now, short=True)
-                txt = f"{lim.label} {lim.used_percent:.0f}%" + (f" {RESET_GLYPH} {rt}" if rt else "")
-                free = (p + inner) - (ctx_x + self.f_small.measure(ctx_txt)) - 12
-                if self.f_small.measure(txt) > free:  # not enough room: give the limit its own line
-                    y += self.lh(self.f_small) + 1
-                self.text(p + inner, y, txt, self.f_small, DIM, anchor="ne")
-            y += self.lh(self.f_small) + 2
-        return self.width, y + p - 2
+            amt = f"{fmt_tokens(s.context_used)} / {approx}{fmt_tokens(s.context_max)}"
+            amw = self.text(W - P, base, amt, self.f_meta, TEXT2, right=True)
+            bx = P + max(nw, self.s(44)) + self.s(8)
+            bw = (W - P - amw - self.s(10)) - bx
+            bh = self.s(6)
+            mid = base - self.asc(self.f_meta) * 0.38
+            self.pill(bx, mid - bh / 2, bw, bh, s.fraction, level_color(s.pressure),
+                      (s.compact_at / s.context_max) if (s.compact_at and s.context_max) else None)
+            y = base + self.desc(self.f_row_pct)
+            # line 3: plan limits in one line
+            parts = []
+            for lim in [l for l in s.limits if l.used_percent is not None][:2]:
+                rt = reset_phrase(lim.resets_at, now, short=True)
+                parts.append(f"{lim.label} {lim.used_percent:.0f}%" + (f" {rt}" if rt else ""))
+            line = "   ·   ".join(parts) if parts else (s.limits_note or "")
+            if line:
+                base = y + self.s(3) + self.asc(self.f_note)
+                self.text(P, base, self.fit(line, self.f_note, inner), self.f_note, TEXT3)
+                y = base + self.desc(self.f_note)
+        return W, round(y + P), RADIUS * self.scale
+
+    def view_empty(self) -> Tuple[int, int, float]:
+        P, W = self.P, self.W
+        y = P
+        base = y + self.asc(self.f_src)
+        self.dot(P + self.s(3.5), base - self.asc(self.f_src) * 0.36, self.s(3.5), TEXT3)
+        self.text(P + self.s(13), base, "Agent Context HUD", self.f_src, TEXT2)
+        y = base + self.desc(self.f_src) + self.s(8)
+        follow = self.cfg.get("follow_source") or "any"
+        if follow != "any" and (self.cfg.get("mode") or "latest") != "all":
+            lines = (f"No recent {SOURCE_LABELS.get(follow, follow)} activity", "",
+                     "Right-click › Follow tool › Any tool")
+        else:
+            lines = ("Waiting for Claude Code, Codex,", "Antigravity or Hermes…",
+                     "Check the feeds with: context-hud doctor")
+        for line, font, color in ((lines[0], self.f_meta, TEXT), (lines[1], self.f_meta, TEXT),
+                                  (lines[2], self.f_note, TEXT3)):
+            if not line:
+                continue
+            base = y + self.asc(font)
+            self.text(P, base, line, font, color)
+            y = base + self.desc(font) + self.s(2)
+        return W, round(y + P - self.s(2)), RADIUS * self.scale
 
     # ------------------------------------------------------------------ main loop
 

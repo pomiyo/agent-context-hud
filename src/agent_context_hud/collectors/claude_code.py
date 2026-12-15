@@ -213,6 +213,6 @@ def collect(cutoff: float) -> List[Snapshot]:
             s.limits = _limits_from(rate, now)
             s.limits_as_of = rate_time
         if not s.limits:
-            s.limits_note = ("Plan limits appear after a reply in a Claude Code terminal session"
+            s.limits_note = ("Plan limits show after a Claude Code CLI reply"
                              if not rate else "")
     return list(snaps.values())

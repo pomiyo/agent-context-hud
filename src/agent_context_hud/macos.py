@@ -55,7 +55,77 @@ def visible_frame() -> "tuple | None":
         return None
 
 
-def make_floating(hide_dock_icon: bool = True) -> bool:
+def shape_window(radius: float, border_alpha: float = 0.10) -> bool:
+    """Round our borderless windows: clear, non-opaque window + a layer-backed content view with a
+    corner radius, clipping and a hairline border. The system shadow then follows the rounded shape.
+    (Tk 9's `systemTransparent` draws black, so canvas transparency can't be used for this.)"""
+    try:
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send_addr = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+
+        def msg(restype, *argtypes):
+            return ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(send_addr)
+
+        sel = objc.sel_registerName
+        ns_color = objc.objc_getClass(b"NSColor")
+        clear = msg(ctypes.c_void_p)(ns_color, sel(b"clearColor"))
+        edge = msg(ctypes.c_void_p, ctypes.c_double, ctypes.c_double, ctypes.c_double, ctypes.c_double)(
+            ns_color, sel(b"colorWithSRGBRed:green:blue:alpha:"), 1.0, 1.0, 1.0, border_alpha)
+        edge_cg = msg(ctypes.c_void_p)(edge, sel(b"CGColor"))
+        app = msg(ctypes.c_void_p)(objc.objc_getClass(b"NSApplication"), sel(b"sharedApplication"))
+        windows = msg(ctypes.c_void_p)(app, sel(b"windows"))
+        for i in range(msg(ctypes.c_ulong)(windows, sel(b"count"))):
+            w = msg(ctypes.c_void_p, ctypes.c_ulong)(windows, sel(b"objectAtIndex:"), i)
+            msg(None, ctypes.c_bool)(w, sel(b"setOpaque:"), False)
+            msg(None, ctypes.c_void_p)(w, sel(b"setBackgroundColor:"), clear)
+            msg(None, ctypes.c_bool)(w, sel(b"setHasShadow:"), True)
+            view = msg(ctypes.c_void_p)(w, sel(b"contentView"))
+            if not view:
+                continue
+            msg(None, ctypes.c_bool)(view, sel(b"setWantsLayer:"), True)
+            layer = msg(ctypes.c_void_p)(view, sel(b"layer"))
+            if not layer:
+                continue
+            msg(None, ctypes.c_double)(layer, sel(b"setCornerRadius:"), float(radius))
+            msg(None, ctypes.c_bool)(layer, sel(b"setMasksToBounds:"), True)
+            msg(None, ctypes.c_double)(layer, sel(b"setBorderWidth:"), 1.0)
+            msg(None, ctypes.c_void_p)(layer, sel(b"setBorderColor:"), edge_cg)
+            msg(None)(w, sel(b"invalidateShadow"))
+        return True
+    except Exception:
+        return False
+
+
+def refresh_shadow() -> bool:
+    """Give our windows the system drop shadow and recompute it from the current (rounded) shape."""
+    try:
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send_addr = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+
+        def msg(restype, *argtypes):
+            return ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(send_addr)
+
+        sel = objc.sel_registerName
+        app = msg(ctypes.c_void_p)(objc.objc_getClass(b"NSApplication"), sel(b"sharedApplication"))
+        windows = msg(ctypes.c_void_p)(app, sel(b"windows"))
+        for i in range(msg(ctypes.c_ulong)(windows, sel(b"count"))):
+            w = msg(ctypes.c_void_p, ctypes.c_ulong)(windows, sel(b"objectAtIndex:"), i)
+            msg(None, ctypes.c_bool)(w, sel(b"setHasShadow:"), True)
+            msg(None)(w, sel(b"invalidateShadow"))
+        return True
+    except Exception:
+        return False
+
+
+def make_floating(hide_dock_icon: bool = True, transparent: bool = False) -> bool:
     try:
         objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
         objc.objc_getClass.restype = ctypes.c_void_p
@@ -77,12 +147,16 @@ def make_floating(hide_dock_icon: bool = True) -> bool:
             msg(ctypes.c_bool, ctypes.c_long)(app, sel(b"setActivationPolicy:"), _ACCESSORY_POLICY)
         windows = msg(ctypes.c_void_p)(app, sel(b"windows"))
         count = msg(ctypes.c_ulong)(windows, sel(b"count"))
+        clear = msg(ctypes.c_void_p)(objc.objc_getClass(b"NSColor"), sel(b"clearColor"))
         for i in range(count):
             w = msg(ctypes.c_void_p, ctypes.c_ulong)(windows, sel(b"objectAtIndex:"), i)
             msg(None, ctypes.c_ulong)(w, sel(b"setCollectionBehavior:"),
                                       _CAN_JOIN_ALL_SPACES | _STATIONARY | _IGNORES_CYCLE | _FULLSCREEN_AUXILIARY)
             msg(None, ctypes.c_long)(w, sel(b"setLevel:"), _FLOATING_LEVEL)
             msg(None, ctypes.c_bool)(w, sel(b"setHidesOnDeactivate:"), False)
+            if transparent:  # let the rounded corners show the desktop instead of black
+                msg(None, ctypes.c_bool)(w, sel(b"setOpaque:"), False)
+                msg(None, ctypes.c_void_p)(w, sel(b"setBackgroundColor:"), clear)
         return True
     except Exception:
         return False

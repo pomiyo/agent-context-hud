@@ -78,9 +78,9 @@ def cmd_stop(_a: argparse.Namespace) -> int:
     if not reply:
         print("Agent Context HUD was not running.")
         return 0
-    for _ in range(40):  # wait until the old window has really gone
-        time.sleep(0.15)
-        if send(port, b"ping", timeout=0.3) != b"pong":
+    for _ in range(50):  # wait until the old window has really gone (it checks once a second)
+        time.sleep(0.2)
+        if send(port, b"ping", timeout=0.5) != b"pong":
             break
     print("Agent Context HUD stopped.")
     return 0
