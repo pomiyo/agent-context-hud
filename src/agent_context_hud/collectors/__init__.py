@@ -1,0 +1,45 @@
+"""Collectors turn each tool's local data into Snapshots. All read-only, all fail-open."""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Dict, List
+
+from agent_context_hud.config import Config
+from agent_context_hud.model import Snapshot
+
+from . import antigravity, claude_code, codex, hermes
+
+log = logging.getLogger(__name__)
+
+COLLECTORS = {
+    "hermes": hermes.collect,
+    "claude-code": claude_code.collect,
+    "codex": codex.collect,
+    "antigravity": antigravity.collect,
+}
+
+
+def collect_all(cfg: Config, errors: Dict[str, str] | None = None) -> List[Snapshot]:
+    cutoff = time.time() - float(cfg.get("max_age_hours") or 72) * 3600
+    ignore = [s for s in (cfg.get("ignore_cwd_contains") or []) if isinstance(s, str) and s]
+    out: List[Snapshot] = []
+    for name, fn in COLLECTORS.items():
+        if not cfg.source_enabled(name):
+            continue
+        try:
+            snaps = fn(cutoff)
+        except Exception as exc:  # one broken source must never blank the HUD
+            log.debug("collector %s failed", name, exc_info=True)
+            if errors is not None:
+                errors[name] = f"{type(exc).__name__}: {exc}"
+            continue
+        for s in snaps:
+            if s.updated_at < cutoff:
+                continue
+            if ignore and s.cwd and any(p in s.cwd.replace("\\", "/") for p in ignore):
+                continue
+            out.append(s)
+    out.sort(key=lambda s: s.updated_at, reverse=True)
+    return out

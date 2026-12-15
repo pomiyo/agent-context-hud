@@ -1,0 +1,14 @@
+name: context-hud
+label: Agent Context HUD feeder
+version: "0.1.0"
+description: >
+  Writes a small JSON snapshot after every model reply (context used, the live context window
+  Hermes enforces for the active model/provider, the auto-compaction point and the provider's plan
+  usage windows with reset times) to ~/.agent-context-hud/feeds/hermes/ for the Agent Context HUD.
+  Local files only; nothing is sent anywhere.
+author: agent-context-hud
+provides_tools: []
+provides_hooks:
+  - post_api_request
+  - post_compaction
+  - subagent_start

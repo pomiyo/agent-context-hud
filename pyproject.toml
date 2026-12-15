@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-context-hud"
+version = "0.1.0"
+description = "Floating always-on-top HUD for AI coding agents: context usage, context limit and plan-limit resets for Claude Code, Codex, Antigravity and Hermes."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Nova" }]
+classifiers = [
+  "Environment :: MacOS X",
+  "Environment :: Win32 (MS Windows)",
+  "Environment :: X11 Applications",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+]
+
+[project.scripts]
+context-hud = "agent_context_hud.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+agent_context_hud = ["hermes_plugin/*.yaml", "hermes_plugin/*.py"]
