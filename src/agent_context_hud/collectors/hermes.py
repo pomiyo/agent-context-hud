@@ -82,5 +82,7 @@ def collect(cutoff: float) -> List[Snapshot]:
                     snap.limits_note = f"No plan limits reported by {provider or 'this provider'}"
                 elif u.get("unavailable_reason"):
                     snap.limits_note = str(u["unavailable_reason"])
+                elif u.get("details"):  # e.g. OpenRouter reports a credit balance, not windows
+                    snap.limits_note = str(u["details"][0])
         out.append(snap)
     return out

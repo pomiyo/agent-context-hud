@@ -28,7 +28,7 @@ It follows whichever tool you used last, or it can show every tool at once. It r
 | **Claude desktop app** (Code tab) | session transcripts in `~/.claude/projects` | context used; window learned from your CLI sessions (≈ when guessed); account limits from the latest CLI reading |
 | **Codex** (CLI, IDE, Codex desktop) | rollout logs in `~/.codex/sessions` (nothing to install) | context used vs. effective window, rate-limit windows and resets |
 | **Antigravity CLI** (`agy`) | its `statusLine` JSON | context window, Gemini / 3rd-party 5h and weekly quota with resets |
-| **Hermes Agent** | a Hermes plugin (`context-hud`) | the live window Hermes enforces, the auto-compaction point, provider plan windows (Claude, Codex, Nous, OpenRouter …) |
+| **Hermes Agent** | a Hermes plugin (`context-hud`) | the live window Hermes enforces, the auto-compaction point, provider plan windows where Hermes can read them (Claude subscription, ChatGPT/Codex login, OpenRouter credits, OpenCode Zen) |
 
 The Antigravity *IDE* doesn't expose a status feed. Its quota is account-wide, though, so the
 `agy` reading covers it too.
