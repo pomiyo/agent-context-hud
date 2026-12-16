@@ -21,8 +21,11 @@ COLLECTORS = {
 }
 
 
-def collect_all(cfg: Config, errors: Dict[str, str] | None = None) -> List[Snapshot]:
+def collect_all(cfg: Config, errors: Dict[str, str] | None = None, refresh: bool = False) -> List[Snapshot]:
+    """`refresh=True` (the running HUD only) lets collectors start occasional background refreshes,
+    e.g. `agy usage` for the Antigravity quota."""
     cutoff = time.time() - float(cfg.get("max_age_hours") or 72) * 3600
+    antigravity.QUOTA_REFRESH = bool(refresh and cfg.get("antigravity_quota_refresh", True))
     ignore = [s for s in (cfg.get("ignore_cwd_contains") or []) if isinstance(s, str) and s]
     out: List[Snapshot] = []
     for name, fn in COLLECTORS.items():

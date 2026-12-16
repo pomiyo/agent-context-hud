@@ -8,11 +8,12 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import List, Optional
 
 from agent_context_hud import __version__, integrations, paths
 from agent_context_hud.config import SOURCES, Config
-from agent_context_hud.model import SOURCE_LABELS, fmt_age, fmt_pct, fmt_tokens, reset_text
+from agent_context_hud.model import SOURCE_LABELS, fmt_age, fmt_pct, fmt_tokens, num, reset_text
 
 TARGETS = ("claude-code", "antigravity", "hermes", "autostart")
 
@@ -170,6 +171,16 @@ def cmd_doctor(_a: argparse.Namespace) -> int:
     if integrations.tool_detected("antigravity"):
         print("  status line feed:", integrations.statusline_state("antigravity"))
         print("  feed:", feed_age(paths.feeds("antigravity")))
+    gemini = Path.home() / ".gemini"
+    brains = [gemini / d / "brain" for d in ("antigravity", "antigravity-ide") if (gemini / d / "brain").is_dir()]
+    print("Antigravity app/IDE:", "found" if brains else "not found")
+    for b in brains:
+        print(f"  transcripts: {b} (read directly, nothing to install)")
+    if brains:
+        usage = paths.read_json(paths.feeds("antigravity") / "_usage.json")
+        when = num(usage.get("received_at")) if isinstance(usage, dict) else None
+        refresh = "on" if cfg.get("antigravity_quota_refresh", True) else "off (context-hud config antigravity_quota_refresh true)"
+        print(f"  quota via `agy usage`: {refresh}; last reading {fmt_age(now - when) if when else 'none yet'}")
     profiles = integrations.hermes_profiles()
     print("Hermes:", f"profiles {', '.join(profiles)}" if profiles else "not found")
     for prof in profiles:

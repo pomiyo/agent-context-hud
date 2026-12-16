@@ -206,7 +206,7 @@ class HUD:
         while not self._stop.is_set():
             errors: Dict[str, str] = {}
             try:
-                self.snaps = collect_all(self.cfg, errors)
+                self.snaps = collect_all(self.cfg, errors, refresh=True)
                 self.errors = errors
             except Exception:
                 log.exception("collect failed")
