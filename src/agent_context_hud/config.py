@@ -19,7 +19,7 @@ DEFAULTS: Dict[str, Any] = {
     "max_age_hours": 72,         # sessions idle longer than this are not shown
     "ignore_cwd_contains": [],   # e.g. ["/.orca/bots/"] to hide automated sessions
     "antigravity_quota_refresh": True,  # run `agy usage` now and then so app/IDE sessions show quota
-    "squad": True,               # Liam, Pete & Diane, the pixel-art hero crew under the numbers
+    "squad": True,               # the pixel-art hero crew (Bossing, Liam, Pete & Diane) under the numbers
     "sources": {name: True for name in SOURCES},
     "port": 47213,               # localhost port used as the single-instance lock / stop channel
 }

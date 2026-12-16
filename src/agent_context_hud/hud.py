@@ -399,7 +399,7 @@ class HUD:
         m.add_separator()
         m.add_checkbutton(label="Compact (double-click)", variable=self.v_compact,
                           command=lambda: self._set("compact", self.v_compact.get()))
-        m.add_checkbutton(label="Hero crew (Liam, Pete & Diane)", variable=self.v_cheer,
+        m.add_checkbutton(label="Hero crew", variable=self.v_cheer,
                           command=lambda: self._set("squad", self.v_cheer.get()))
         op = tk.Menu(m, tearoff=0)
         for v in (1.0, 0.97, 0.9, 0.8, 0.7):

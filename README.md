@@ -21,19 +21,20 @@ Linux**.
 It follows whichever tool you used last, or it can show every tool at once (above, right).
 Double-click it for the one-line view.
 
-The **Overclock Crew**, three original pixel-art heroes, lives under the numbers and reacts to them:
+The **Overclock Crew**, four original pixel-art heroes, lives under the numbers and reacts to them:
 
 | Hero | Look | Power |
 |---|---|---|
-| **Liam** | pink spiky hair, goggles, yellow bolt hoodie, glowing hoverboard | lightning sparks |
+| **Bossing** | the boss (that's you): slick black quiff, gold-rimmed shades, navy suit, emerald tie, gold watch | level-up arrows; stays cool when everyone else panics |
+| **Liam** | Japanese lightning rider: black spiky hair with pink-dyed tips, goggles, yellow bolt hoodie, glowing hoverboard | lightning sparks |
 | **Pete** | rainbow hair under a beanie, shades, ice-blue puffer, orange scarf | snowflakes |
-| **Diane** | black high bun with a magenta streak, magenta bomber, gold gauntlets | firework bursts |
+| **Diane** | long lilac hair with a gold star clip, magenta bomber, gold gauntlets | firework bursts |
 
 | The crew… | when |
 |---|---|
 | takes turns on stage, cheering you on in their own voice | everything's fine |
 | sends Pete to keep it chill (sweat drop, amber bubble) | the context is 70% of the way to auto-compact, or a plan limit passes 80% |
-| assembles in a panic ("!", red bubble) | auto-compact is imminent (90%+) or a limit is about to run out |
+| assembles in a panic ("!", red bubble), except Bossing, who just folds his arms and adjusts his shades | auto-compact is imminent (90%+) or a limit is about to run out |
 | celebrates together with lightning, snow, fireworks and confetti | a plan limit resets or the conversation was just compacted |
 | falls asleep side by side (Zzz) | you've been idle for 10 minutes |
 
@@ -170,7 +171,7 @@ Change these with `context-hud config KEY VALUE`. The open HUD picks up the chan
 |---|---|---|
 | `mode` | `latest` | `latest` = one card for the session you used last · `all` = one row per tool |
 | `compact` | `false` | the one-line view |
-| `squad` | `true` | Liam, Pete & Diane, the pixel-art hero crew under the numbers |
+| `squad` | `true` | the pixel-art hero crew (Bossing, Liam, Pete & Diane) under the numbers |
 | `follow_source` | `any` | `claude-code`, `codex`, `antigravity` or `hermes` to stick to one tool |
 | `opacity` | `1.0` | how see-through the window is, e.g. `0.85` |
 | `max_age_hours` | `72` | sessions idle longer than this are hidden |

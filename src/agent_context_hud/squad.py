@@ -1,9 +1,12 @@
-"""The Overclock Crew: three original pixel-art heroes (Liam, Pete and Diane) who live on a small
-stage under the HUD and react to your numbers.
+"""The Overclock Crew: four original pixel-art heroes (Bossing, Liam, Pete and Diane) who live on a
+small stage under the HUD and react to your numbers.
 
-  Liam   lightning rider: pink spiky hair, goggles, yellow bolt hoodie, glowing hoverboard; sparks
-  Pete   frost: rainbow hair under a beanie, shades, ice-blue puffer, orange scarf; snowflakes
-  Diane  fireworks: black high bun with a magenta streak, magenta bomber, gold gauntlets; bursts
+  Bossing  the boss (that's the user): slick quiff, gold-rimmed shades, navy suit, emerald tie,
+           gold watch; level-up arrows; stays cool when everyone else panics
+  Liam     Japanese lightning rider: black spiky hair with pink-dyed tips, goggles, yellow bolt
+           hoodie, glowing hoverboard; sparks
+  Pete     frost: rainbow hair under a beanie, shades, ice-blue puffer, orange scarf; snowflakes
+  Diane    fireworks: long lilac hair with a gold star clip, magenta bomber, gold gauntlets; bursts
 
 Moods: cheer (one hero at a time, taking turns), nervous (Pete keeps it chill), panic (the whole
 crew), celebrate (whole crew, fireworks + snow + lightning), nap (all asleep).
@@ -30,10 +33,10 @@ SWEAT = "#7cc8ff"
 
 HEROES: Dict[str, dict] = {
     "liam": {
-        "name": "Liam", "accent": "#ffd23f", "skin": "#ffd9b8", "skin_sh": "#efb48f",
-        "hair": "#ff6fb8", "hair_hi": "#ffc9e6", "band": "#2a2f45", "lens": "#ffd23f",
+        "name": "Liam", "accent": "#ffd23f", "skin": "#f6d5b5", "skin_sh": "#dfb18e",
+        "hair": "#1c1b26", "hair_hi": "#3d3a52", "hair_tip": "#ff6fb8", "band": "#2a2f45", "lens": "#ffd23f",
         "top": "#ffd23f", "top_sh": "#d99f12", "mark": "#2a2f45", "pants": "#2f3a66", "shoe": WHITE,
-        "hand": "#ffd9b8", "board": "#3b4263", "glow": ("#4df3ff", "#1aa9c4"), "wide": False,
+        "hand": "#f6d5b5", "board": "#3b4263", "glow": ("#4df3ff", "#1aa9c4"), "wide": False,
     },
     "pete": {
         "name": "Pete", "accent": "#8fd3ff", "skin": "#b9774d", "skin_sh": "#98603c",
@@ -44,12 +47,19 @@ HEROES: Dict[str, dict] = {
     },
     "diane": {
         "name": "Diane", "accent": "#ff5fae", "skin": "#f0c39a", "skin_sh": "#d9a079",
-        "hair": "#1d1a24", "hair_hi": "#ff4fa3", "top": "#ff4fa3", "top_sh": "#cc2f7f", "gold": "#ffc23d",
+        "hair": "#bfa2ff", "hair_hi": "#ece4ff", "hair_sh": "#8c6ce0", "iris": "#7a4ee6", "lips": "#ff4f8b",
+        "top": "#ff4fa3", "top_sh": "#cc2f7f", "gold": "#ffc23d",
         "pants": "#24202e", "stripe": "#ff4fa3", "shoe": WHITE, "hand": "#ffb224", "hand_hi": "#ffe08a",
         "wide": False,
     },
+    "bossing": {  # the boss (the user): slick quiff, gold-rimmed shades, navy suit, emerald tie
+        "name": "Bossing", "accent": "#4fe0a8", "skin": "#e9b38c", "skin_sh": "#c98f68",
+        "hair": "#191b22", "hair_hi": "#525a73", "shades": "#0d0f14", "glint": "#ffffff", "rim": "#ffc23d",
+        "top": "#2b3550", "top_sh": "#1c2338", "lapel": "#3b4769", "tie": "#2fcf8f", "tie_dk": "#1b9a68",
+        "pants": "#2b3550", "shoe": "#3a2418", "hand": "#e9b38c", "gold": "#ffc23d", "wide": False,
+    },
 }
-ROTATION = ("liam", "diane", "pete")
+ROTATION = ("bossing", "liam", "diane", "pete")
 
 # frame = (arms, legs, face, swing, dy, fx)
 CHEER = {
@@ -62,7 +72,11 @@ CHEER = {
     "diane": [("down", "stand", "happy", 0, 0, None), ("up", "stand", "excited", 1, 0, "burst"),
               ("v", "tuck", "excited", 0, -3, None), ("fist", "wide", "happy", 1, 0, "burst"),
               ("point", "stand", "excited", 0, 0, "ember")],
+    "bossing": [("cross", "stand", "happy", 0, 0, None), ("cross", "stand", "happy", 1, 0, None),
+                ("shades", "stand", "happy", 0, 0, "glint"), ("thumb", "stand", "excited", 1, 0, "chev"),
+                ("point", "wide", "happy", 0, 0, "chev"), ("cross", "stand", "happy", 1, 0, "glint")],
 }
+BOSS_COOL = [("cross", "stand", "happy", 0, 0, None), ("shades", "stand", "happy", 1, 0, "glint")]  # never panics
 NERVOUS = [("droop", "stand", "worried", 0, 0, "sweat"), ("droop", "stand", "worried", 1, 1, None)]
 PANIC = [("cheeks", "stand", "panic", 0, 0, "bang"), ("v", "stand", "panic", 1, -1, "power"),
          ("up", "tuck", "panic", 0, -2, None), ("cheeks", "stand", "panic", 1, 0, "bang")]
@@ -79,6 +93,9 @@ ARMS = {  # hand points (left, right) for standard shoulders at (10,16)/(16,16)
     "point": ((9, 20), (23, 15)),
     "cheeks": ((9, 12), (17, 12)),
     "droop": ((10, 21), (16, 21)),
+    "cross": ((15, 18), (11, 17)),   # folded arms (drawn specially; these are just effect anchors)
+    "shades": ((9, 20), (17, 11)),   # right hand up at the shades
+    "thumb": ((9, 20), (20, 14)),    # thumbs up
 }
 
 
@@ -132,15 +149,21 @@ class _Grid:
 
 def _head(g: _Grid, hk: str, h: dict, face: str, oy: int) -> None:
     skin = h["skin"]
-    if hk == "diane":  # high bun and long hair behind the head
-        g.rect(12, 1 + oy, 14, 3 + oy, h["hair"])
-        g.put(11, 2 + oy, h["hair"])
-        g.put(15, 2 + oy, h["hair"])
-        g.rect(12, 4 + oy, 14, 4 + oy, h["gold"])  # hair tie
-        g.rect(9, 7 + oy, 9, 13 + oy, h["hair"])
-        g.rect(17, 7 + oy, 17, 13 + oy, h["hair"])
-        g.put(9, 14 + oy, h["hair"])
-        g.put(17, 14 + oy, h["hair"])
+    if hk == "diane":  # long hair flowing down behind her shoulders
+        hair, sh = h["hair"], h["hair_sh"]
+        g.rect(9, 7 + oy, 9, 19 + oy, hair)
+        g.rect(17, 7 + oy, 17, 19 + oy, hair)
+        g.rect(8, 9 + oy, 8, 18 + oy, sh)
+        g.rect(18, 9 + oy, 18, 18 + oy, sh)
+        g.rect(10, 13 + oy, 10, 17 + oy, hair)  # a few strands over the shoulders
+        g.rect(16, 13 + oy, 16, 17 + oy, hair)
+        g.put(8, 19 + oy, hair)  # curled tips
+        g.put(18, 19 + oy, hair)
+        g.put(10, 18 + oy, sh)
+        g.put(16, 18 + oy, sh)
+        for y in range(8, 13):  # shine
+            g.put(9, y + oy, h["hair_hi"])
+        g.rect(17, 9 + oy, 17, 10 + oy, h["hair_hi"])
     g.rect(10, 7 + oy, 16, 12 + oy, skin)
     g.rect(11, 13 + oy, 15, 13 + oy, skin)
     if hk == "liam":
@@ -151,8 +174,10 @@ def _head(g: _Grid, hk: str, h: dict, face: str, oy: int) -> None:
         for x, y in ((9, 4), (10, 3), (11, 4), (12, 2), (12, 3), (12, 4), (13, 3), (13, 4), (14, 1),
                      (14, 2), (14, 3), (14, 4), (15, 4), (16, 2), (16, 3), (16, 4), (17, 4), (17, 5), (18, 3)):
             g.put(x, y + oy, hair)
-        for x, y in ((12, 2), (14, 1), (16, 2), (11, 5)):
+        for x, y in ((11, 5), (13, 4), (15, 3)):  # gloss
             g.put(x, y + oy, h["hair_hi"])
+        for x, y in ((10, 3), (12, 2), (14, 1), (14, 2), (16, 2), (18, 3)):  # pink-dyed tips
+            g.put(x, y + oy, h["hair_tip"])
         g.rect(9, 7 + oy, 17, 7 + oy, h["band"])  # goggles pushed up on the forehead
         g.rect(10, 7 + oy, 11, 7 + oy, h["lens"])
         g.rect(15, 7 + oy, 16, 7 + oy, h["lens"])
@@ -171,16 +196,32 @@ def _head(g: _Grid, hk: str, h: dict, face: str, oy: int) -> None:
                 g.put(x, 8 + i + oy, col)
     elif hk == "diane":
         hair = h["hair"]
-        g.rect(10, 5 + oy, 16, 6 + oy, hair)
-        g.rect(11, 4 + oy, 15, 4 + oy, hair)
+        g.rect(11, 3 + oy, 15, 3 + oy, hair)  # soft volume on top
+        g.rect(10, 4 + oy, 16, 6 + oy, hair)
+        g.rect(9, 5 + oy, 17, 6 + oy, hair)
         for x, y in ((10, 7), (11, 7), (12, 7), (13, 7), (10, 8), (16, 7)):  # side-swept bangs
             g.put(x, y + oy, hair)
-        for x, y in ((14, 5), (15, 6), (16, 7)):  # magenta streak
+        for x, y in ((11, 4), (12, 4), (11, 5), (13, 5)):  # shine
             g.put(x, y + oy, h["hair_hi"])
+        for x, y in ((16, 3), (15, 4), (16, 4), (17, 4), (16, 5)):  # gold star hair clip
+            g.put(x, y + oy, h["gold"])
+        g.put(16, 4 + oy, h["hand_hi"])
+    elif hk == "bossing":  # slick quiff swept up and to the side, short faded sides
+        hair, hi = h["hair"], h["hair_hi"]
+        g.rect(10, 4 + oy, 16, 6 + oy, hair)
+        g.rect(11, 3 + oy, 17, 3 + oy, hair)
+        g.rect(13, 2 + oy, 17, 2 + oy, hair)
+        g.put(18, 3 + oy, hair)
+        g.rect(9, 5 + oy, 9, 8 + oy, hair)
+        g.rect(17, 5 + oy, 17, 8 + oy, hair)
+        g.put(10, 7 + oy, hair)
+        g.put(16, 7 + oy, hair)
+        for x, y in ((12, 3), (13, 3), (14, 2), (15, 2), (11, 4), (16, 3)):  # gloss
+            g.put(x, y + oy, hi)
 
     # face
     y = oy
-    shades = hk == "pete"
+    shades = hk in ("pete", "bossing")
     if face in ("sleep", "sleep2"):
         if shades:
             g.rect(10, 9 + y, 16, 9 + y, h["shades"])
@@ -195,29 +236,53 @@ def _head(g: _Grid, hk: str, h: dict, face: str, oy: int) -> None:
         g.put(13, 9 + y, h["shades"])
         g.put(10, 9 + y, h["glint"])
         g.put(14, 9 + y, h["glint"])
+        if hk == "bossing":  # gold bridge and temple arms, a single sharp glint
+            g.put(13, 9 + y, h["rim"])
+            g.put(9, 9 + y, h["rim"])
+            g.put(17, 9 + y, h["rim"])
+            g.put(10, 9 + y, h["shades"])
+            g.put(14, 9 + y, h["shades"])
+            g.put(15, 9 + y, h["glint"])
     else:
-        for x in (11, 15):
-            g.put(x, 9 + y, OUTLINE)
-            g.put(x, 10 + y, OUTLINE)
-        if face == "panic":
-            g.put(11, 9 + y, WHITE)
-            g.put(15, 9 + y, WHITE)
+        if hk == "diane":  # bigger eyes: lash line on top, violet iris with a sparkle
+            for ex in (11, 14):
+                g.put(ex, 9 + y, OUTLINE)
+                g.put(ex + 1, 9 + y, OUTLINE)
+                iris = WHITE if face == "panic" else h["iris"]
+                g.put(ex, 10 + y, iris)
+                g.put(ex + 1, 10 + y, iris)
+            g.put(12, 10 + y, WHITE)
+            g.put(15, 10 + y, WHITE)
+        else:
+            for x in (11, 15):
+                g.put(x, 9 + y, OUTLINE)
+                g.put(x, 10 + y, OUTLINE)
+            if face == "panic":
+                g.put(11, 9 + y, WHITE)
+                g.put(15, 9 + y, WHITE)
         g.put(10, 11 + y, BLUSH)
         g.put(16, 11 + y, BLUSH)
     if face == "worried":
-        g.put(10, 8 + y, OUTLINE)
-        g.put(16, 8 + y, OUTLINE)
-    if face == "happy":
-        g.put(12, 11 + y, MOUTH)
-        g.put(13, 12 + y, MOUTH)
-        g.put(14, 11 + y, MOUTH)
+        brows = (11, 15) if hk == "diane" else (10, 16)
+        g.put(brows[0], 8 + y, OUTLINE)
+        g.put(brows[1], 8 + y, OUTLINE)
+    lips = h.get("lips", MOUTH)
+    if hk == "diane":
+        y += 1  # her mouth sits a row lower, under the bigger eyes
+    if face == "happy" and hk == "bossing":  # confident little smirk
+        g.rect(13, 12 + y, 14, 12 + y, "#8a4a38")
+        g.put(15, 11 + y, "#8a4a38")
+    elif face == "happy":
+        g.put(12, 11 + y, lips)
+        g.put(13, 12 + y, lips)
+        g.put(14, 11 + y, lips)
     elif face == "excited":
         g.rect(12, 11 + y, 14, 11 + y, MOUTH)
         g.put(13, 12 + y, TONGUE)
     elif face == "worried":
-        g.put(12, 12 + y, MOUTH)
-        g.put(13, 11 + y, MOUTH)
-        g.put(14, 12 + y, MOUTH)
+        g.put(12, 12 + y, lips)
+        g.put(13, 11 + y, lips)
+        g.put(14, 12 + y, lips)
     elif face == "panic":
         g.rect(12, 11 + y, 14, 12 + y, MOUTH)
         g.put(13, 12 + y, TONGUE)
@@ -246,6 +311,14 @@ def _torso(g: _Grid, hk: str, h: dict, oy: int) -> None:
         g.put(11, 15 + oy, h["gold"])
         g.put(15, 15 + oy, h["gold"])
         g.rect(11, 18 + oy, 15, 18 + oy, h["top_sh"])
+    elif hk == "bossing":  # suit: white collar, lapels, emerald tie, pocket square
+        for x in (12, 14):
+            g.put(x, 14 + oy, WHITE)
+            g.put(x, 15 + oy, WHITE)
+            g.put(x, 16 + oy, h["lapel"])
+        g.rect(13, 15 + oy, 13, 18 + oy, h["tie"])
+        g.put(13, 15 + oy, h["tie_dk"])
+        g.put(15, 16 + oy, WHITE)
 
 
 def _legs(g: _Grid, hk: str, h: dict, legs: str, swing: int) -> None:
@@ -301,6 +374,15 @@ def _arms(g: _Grid, hk: str, h: dict, arms: str, oy: int) -> None:
         g.line(sr[0], sr[1] + oy, 15, 19 + oy, h["top"])
         g.rect(12, 19 + oy, 14, 19 + oy, h["hand"])
         return
+    if arms == "cross":  # arms folded across the chest
+        top, sh = h["top"], h["top_sh"]
+        g.rect(10, 15, 10, 18, top)
+        g.rect(16, 15, 16, 18, top)
+        g.rect(11, 17, 16, 17, top)
+        g.rect(10, 18, 15, 18, sh)
+        g.put(17, 17, h["hand"])
+        g.put(9, 18, h["hand"])
+        return
     (lx, ly), (rx, ry) = ARMS[arms]
     if h["wide"]:
         lx, rx = lx - 1, rx + 1
@@ -310,6 +392,10 @@ def _arms(g: _Grid, hk: str, h: dict, arms: str, oy: int) -> None:
         g.rect(hx, hy, hx + side, hy + 1, h["hand"])
         if hk == "diane":  # glowing gauntlets
             g.put(hx, hy, h["hand_hi"])
+    if arms == "thumb":
+        g.rect(rx, ry - 2, rx, ry - 1, h["hand"])
+    if hk == "bossing":  # gold watch
+        g.put(lx, ly - 1, h["gold"])
 
 
 def draw_pose(hk: str, arms: str, legs: str, face: str, swing: int) -> _Grid:
@@ -360,15 +446,17 @@ class Squad:
     def actors(self) -> List[str]:
         if self.mini or self.mood in ("cheer", "nervous"):
             return [self.lead]
-        return ["liam", "pete", "diane"]
+        return ["liam", "diane", "bossing", "pete"]
 
     def frames(self, hk: str) -> list:
+        if self.mood == "panic" and hk == "bossing":
+            return BOSS_COOL
         return {"cheer": CHEER[hk], "nervous": NERVOUS, "panic": PANIC, "celebrate": CELEBRATE,
                 "nap": NAP}[self.mood]
 
     @property
     def spacing(self) -> int:
-        return 15 * self.ps
+        return (15 if len(self.actors) <= 3 else 13) * self.ps
 
     @property
     def size(self) -> Tuple[int, int]:
@@ -447,11 +535,13 @@ class Squad:
         early = s.fraction < 0.5
         lines = {
             "liam": [f"Charged up! Only {pct}% used." if early else f"{pct}% used. Still full speed!",
-                     f"Zap! {left} to spare.", "Full speed ahead!"],
+                     f"Zap! {left} to spare.", "Ikuzo! Full speed ahead, Bossing!"],
             "pete": [f"Smooth. {pct}% used." if early else f"Past halfway, {pct}%. Keep it cool.",
-                     f"Ice cold. {left} left.", "No sweat. Literally."],
+                     f"Ice cold. {left} left.", "Relax, Bossing. We got this."],
             "diane": [f"Let's light it up! {pct}% used." if early else f"{pct}% used. Still on fire!",
-                      f"{left} to spare. Boom!", "We're on fire today!"],
+                      f"{left} to spare. Boom!", "Lighting it up for you, Bossing!"],
+            "bossing": [f"Under control. Only {pct}% used." if early else f"{pct}% used. I call the shots.",
+                        f"Smart move: {left} to spare.", "Boss mode: ON."],
         }[lead]
         return "cheer", lines[tick % len(lines)]
 
@@ -487,7 +577,7 @@ class Squad:
             hx, hy = ox + (hx + 0.5) * ps, oy + (hy + 0.5) * ps
             head = (ox + 13.5 * ps, oy + 8 * ps)
             if fx in ("power", "party"):
-                fx = {"liam": "zap", "pete": "flake", "diane": "burst"}[hk]
+                fx = {"liam": "zap", "pete": "flake", "diane": "burst", "bossing": "chev"}[hk]
                 if self.mood == "celebrate":
                     for _ in range(2):
                         x1, y1, x2, _y2 = self.box
@@ -505,6 +595,11 @@ class Squad:
             elif fx == "ember":
                 for _ in range(2):
                     self.particles.append(["ember", hx, hy, (r() - 0.5) * 1.5, -1 - r(), "#ff9a3d", 0])
+            elif fx == "chev":  # level-up arrows
+                self.particles.append(["chev", hx + (r() - 0.5) * 4 * ps, hy - 2 * ps, 0, -1.8,
+                                       HEROES["bossing"]["accent"], 0])
+            elif fx == "glint":  # a flash off the shades
+                self.particles.append(["glint", ox + 15.5 * ps, oy + 9 * ps, 0, 0, "#ffffff", 0])
             elif fx == "sweat" and not any(p[0] == "sweat" for p in self.particles):
                 self.particles.append(["sweat", head[0] + 4 * ps, head[1] - 1 * ps, 0, 0.8, SWEAT, 0])
             elif fx == "bang":
@@ -527,7 +622,7 @@ class Squad:
             elif kind == "flake":
                 p[1] += math.sin(p[6] * 0.9) * 0.6
             life = {"confetti": 40, "z": 5, "sweat": 6, "bang": 4, "zap": 2, "flake": 14, "burst": 5,
-                    "ember": 6}[kind]
+                    "ember": 6, "chev": 6, "glint": 3}[kind]
             if p[6] <= life and y1 - 8 <= p[2] <= y2 + 2:
                 keep.append(p)
         self.particles = keep[-80:]
@@ -583,13 +678,21 @@ class Squad:
             elif kind == "ember":
                 s = 1.6 * scale
                 c.create_oval(px - s, py - s, px + s, py + s, fill=col, outline="", tags="cheer")
+            elif kind == "chev":
+                s = 3 * scale
+                c.create_line(px - s, py + s * 0.8, px, py, px + s, py + s * 0.8, fill=col,
+                              width=max(1, 1.8 * scale), tags="cheer")
+            elif kind == "glint":
+                s = (4 - age) * 1.4 * scale
+                c.create_line(px - s, py, px + s, py, fill=col, width=max(1, scale), tags="cheer")
+                c.create_line(px, py - s, px, py + s, fill=col, width=max(1, scale), tags="cheer")
 
 
 def preview_sheet(path: str, pixel: int = 5) -> None:
     """Every hero in their main poses, one row each (for checking the art)."""
     root = tk.Tk()
     root.withdraw()
-    rows = [(hk, CHEER[hk] + [NERVOUS[0], PANIC[0], CELEBRATE[0], NAP[0]]) for hk in ("liam", "pete", "diane")]
+    rows = [(hk, CHEER[hk] + [NERVOUS[0], PANIC[0], CELEBRATE[0], NAP[0]]) for hk in ("bossing", "liam", "pete", "diane")]
     cols = max(len(fr) for _, fr in rows)
     sheet = tk.PhotoImage(master=root, width=cols * (GW + 2) * pixel, height=len(rows) * (GH + 2) * pixel)
     sheet.put("#16171c", to=(0, 0, cols * (GW + 2) * pixel, len(rows) * (GH + 2) * pixel))
