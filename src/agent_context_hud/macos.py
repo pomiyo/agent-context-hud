@@ -125,6 +125,28 @@ def refresh_shadow() -> bool:
         return False
 
 
+def activate_app() -> bool:
+    """Bring this (Dock-less, accessory) app to the front so a dialog's text field gets the keyboard."""
+    try:
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send_addr = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+
+        def msg(restype, *argtypes):
+            return ctypes.CFUNCTYPE(restype, ctypes.c_void_p, ctypes.c_void_p, *argtypes)(send_addr)
+
+        app = msg(ctypes.c_void_p)(objc.objc_getClass(b"NSApplication"), objc.sel_registerName(b"sharedApplication"))
+        if not app:
+            return False
+        msg(None, ctypes.c_bool)(app, objc.sel_registerName(b"activateIgnoringOtherApps:"), True)
+        return True
+    except Exception:
+        return False
+
+
 def make_floating(hide_dock_icon: bool = True, transparent: bool = False) -> bool:
     try:
         objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc"))

@@ -291,6 +291,53 @@ def cmd_config(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rename(a: argparse.Namespace) -> int:
+    """context-hud rename                    list the heroes and their names
+    context-hud rename liam Kenji         rename (by key, default name or current name)
+    context-hud rename liam --reset       back to the default name
+    context-hud rename --reset            every name back to default"""
+    from agent_context_hud.squad import DEFAULT_NAMES, MAX_NAME, clean_name, find_hero, hero_names
+
+    cfg = Config()
+    custom = {k: v for k, v in dict(cfg.get("hero_names") or {}).items() if k in DEFAULT_NAMES}
+    if a.hero is None:
+        if a.reset:
+            cfg["hero_names"] = {}
+            cfg.save()
+            print("All hero names reset.")
+            return 0
+        names = hero_names(custom)
+        for key, default in DEFAULT_NAMES.items():
+            extra = "" if names[key] == default else f"   (was {default})"
+            print(f"  {key:<8} {names[key]}{extra}")
+        print("\nRename with: context-hud rename <hero> <new name>")
+        return 0
+    key = find_hero(a.hero, custom)
+    if key is None:
+        print(f"No hero called {a.hero!r}. Pick one of: {', '.join(DEFAULT_NAMES)}", file=sys.stderr)
+        return 1
+    new = clean_name(" ".join(a.name))
+    if a.reset or not a.name:
+        if not a.reset:
+            print(f"{key} is called {hero_names(custom)[key]!r}. Give a new name, or --reset.")
+            return 0
+        custom.pop(key, None)
+        new = DEFAULT_NAMES[key]
+    elif not new:
+        print("That name is empty after removing unprintable characters.", file=sys.stderr)
+        return 1
+    elif new == DEFAULT_NAMES[key]:
+        custom.pop(key, None)
+    else:
+        custom[key] = new
+    if len(" ".join(a.name).strip()) > MAX_NAME:
+        print(f"(Names are capped at {MAX_NAME} characters.)")
+    cfg["hero_names"] = custom
+    cfg.save()
+    print(f"{DEFAULT_NAMES[key]} is now {new!r}.")
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "tee":  # hot path for status lines: skip argparse
@@ -322,6 +369,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     c.add_argument("key", nargs="?")
     c.add_argument("value", nargs="?")
     c.set_defaults(fn=cmd_config)
+    r = sub.add_parser("rename", help="rename the heroes, e.g. rename liam Kenji",
+                       description=cmd_rename.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    r.add_argument("hero", nargs="?", help="bossing, liam, pete, diane or crew (or a current name)")
+    r.add_argument("name", nargs="*", help="the new name (spaces allowed)")
+    r.add_argument("--reset", action="store_true", help="back to the default name")
+    r.set_defaults(fn=cmd_rename)
 
     a = ap.parse_args(argv)
     if not getattr(a, "fn", None):

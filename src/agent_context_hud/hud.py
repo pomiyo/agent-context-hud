@@ -19,7 +19,7 @@ import tkinter.font as tkfont
 from typing import Dict, List, Optional, Tuple
 
 from agent_context_hud import paths
-from agent_context_hud.squad import Squad
+from agent_context_hud.squad import DEFAULT_NAMES, MAX_NAME, Squad, clean_name, hero_names
 from agent_context_hud.collectors import collect_all
 from agent_context_hud.config import SOURCES, Config
 from agent_context_hud.model import (
@@ -401,6 +401,15 @@ class HUD:
                           command=lambda: self._set("compact", self.v_compact.get()))
         m.add_checkbutton(label="Hero crew", variable=self.v_cheer,
                           command=lambda: self._set("squad", self.v_cheer.get()))
+        names = hero_names(self.cfg.get("hero_names"))
+        ren = tk.Menu(m, tearoff=0)
+        for key in DEFAULT_NAMES:
+            label = names[key] if names[key] == DEFAULT_NAMES[key] else f"{names[key]}  ({DEFAULT_NAMES[key]})"
+            ren.add_command(label=label + "…", command=lambda k=key: self._rename_dialog(k))
+        ren.add_separator()
+        ren.add_command(label="Reset all names", command=lambda: self._set("hero_names", {}),
+                        state="normal" if self.cfg.get("hero_names") else "disabled")
+        m.add_cascade(label="Rename heroes", menu=ren)
         op = tk.Menu(m, tearoff=0)
         for v in (1.0, 0.97, 0.9, 0.8, 0.7):
             op.add_radiobutton(label=f"{int(v * 100)}%", variable=self.v_opacity, value=v,
@@ -418,6 +427,66 @@ class HUD:
     def _follow(self, src: str) -> None:
         self.cfg["pinned"] = None
         self._set("follow_source", src)
+
+    def rename_hero(self, key: str, name: str) -> None:
+        """Save a hero's new name; an empty name (or the default) restores the default."""
+        names = {k: v for k, v in dict(self.cfg.get("hero_names") or {}).items() if k in DEFAULT_NAMES}
+        name = clean_name(name)
+        if not name or name == DEFAULT_NAMES[key]:
+            names.pop(key, None)
+        else:
+            names[key] = name
+        self._set("hero_names", names)
+
+    def _rename_dialog(self, key: str) -> None:
+        """A small dark dialog to type a hero's new name (Enter saves, Esc cancels)."""
+        current = hero_names(self.cfg.get("hero_names"))[key]
+        what = "the whole crew" if key == "crew" else DEFAULT_NAMES[key]
+        d = tk.Toplevel(self.root, bg=PANEL)
+        d.title("Rename hero")
+        d.resizable(False, False)
+        try:
+            d.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        pad = round(self.s(14))
+        f_lbl = tkfont.Font(root=self.root, family=self.f_note.actual("family"), size=self.f_note.actual("size"))
+        tk.Label(d, text=f"New name for {what}", bg=PANEL, fg=TEXT, font=self.f_src,
+                 anchor="w").pack(fill="x", padx=pad, pady=(pad, 2))
+        tk.Label(d, text=f"Up to {MAX_NAME} characters. Leave empty for \"{DEFAULT_NAMES[key]}\".",
+                 bg=PANEL, fg=TEXT2, font=f_lbl, anchor="w").pack(fill="x", padx=pad)
+        v = tk.StringVar(d, current)
+        v.trace_add("write", lambda *_: len(v.get()) > MAX_NAME and v.set(v.get()[:MAX_NAME]))
+        e = tk.Entry(d, textvariable=v, width=22, font=self.f_src, bg="#24262f", fg=TEXT,
+                     insertbackground=TEXT, relief="flat", highlightthickness=1,
+                     highlightbackground=EDGE, highlightcolor=ACCENT)
+        e.pack(fill="x", padx=pad, pady=(10, 12), ipady=4)
+        row = tk.Frame(d, bg=PANEL)
+        row.pack(fill="x", padx=pad, pady=(0, pad))
+
+        def save(_e: object = None) -> None:
+            self.rename_hero(key, v.get())
+            d.destroy()
+
+        tk.Button(row, text="Save", command=save, highlightbackground=PANEL).pack(side="right")
+        tk.Button(row, text="Cancel", command=d.destroy, highlightbackground=PANEL).pack(side="right", padx=6)
+        d.bind("<Return>", save)
+        d.bind("<KP_Enter>", save)
+        d.bind("<Escape>", lambda _e: d.destroy())
+        d.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - d.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + self.root.winfo_height() + 8
+        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        d.geometry(f"+{max(0, min(x, sw - d.winfo_reqwidth()))}+{max(0, min(y, sh - d.winfo_reqheight() - 40))}")
+        if paths.IS_MAC:
+            from agent_context_hud import macos
+
+            macos.activate_app()  # an accessory (no Dock icon) app must be activated to take typing
+        d.lift()
+        d.focus_force()
+        e.focus_set()
+        e.select_range(0, "end")
+        e.icursor("end")
 
     def _opacity(self, v: float) -> None:
         try:
@@ -651,7 +720,7 @@ class HUD:
         P, W = self.P, self.W
         c = self.cheer
         c.observe(self.snaps, now)
-        c.update(s, now)
+        c.update(s, now, names=self.cfg.get("hero_names"))
         message = f"{who}: {c.message}" if who and c.mood != "celebrate" else c.message
         y += self.s(6)
         self.canvas.create_line(P, y, W - P, y, fill=DIVIDER)
@@ -720,7 +789,7 @@ class HUD:
         if self.cfg.get("squad", True):  # the lead hero, mini, in place of the tool dot
             m = self.cheer_mini
             m.observe(self.snaps, now)
-            m.update(s, now, brand)
+            m.update(s, now, brand, names=self.cfg.get("hero_names"))
             sw, sh = m.size
             top = (H - sh) / 2 + self.s(1)
             m.box = (self.s(9), top, self.s(9) + sw, top + sh)

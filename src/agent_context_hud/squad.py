@@ -60,6 +60,42 @@ HEROES: Dict[str, dict] = {
     },
 }
 ROTATION = ("bossing", "liam", "diane", "pete")
+HERO_KEYS = ("bossing", "liam", "pete", "diane")
+DEFAULT_NAMES = {**{k: HEROES[k]["name"] for k in HERO_KEYS}, "crew": "The crew"}
+MAX_NAME = 14  # keeps the speech bubble's name line on one line
+
+
+def clean_name(value: object) -> str:
+    """A display name: printable, single-line, trimmed, at most MAX_NAME characters ('' = default).
+    Over-long names are cut at a word break when there is one ('Kenji the Great…' → 'Kenji the')."""
+    text = " ".join(str(value or "").split())
+    text = "".join(ch for ch in text if ch.isprintable())
+    if len(text) > MAX_NAME:
+        cut = text[:MAX_NAME + 1]
+        space = cut.rfind(" ")
+        text = cut[:space] if space >= MAX_NAME // 2 else text[:MAX_NAME]
+    return text.strip()
+
+
+def hero_names(custom: object = None) -> Dict[str, str]:
+    """Default names with the user's renames (config 'hero_names') laid over them."""
+    names = dict(DEFAULT_NAMES)
+    if isinstance(custom, dict):
+        for key, value in custom.items():
+            key = str(key).lower()
+            if key in names and clean_name(value):
+                names[key] = clean_name(value)
+    return names
+
+
+def find_hero(token: str, custom: object = None) -> Optional[str]:
+    """Match a hero by key ('liam'), default name or current name, case-insensitively."""
+    t = clean_name(token).lower()
+    names = hero_names(custom)
+    for key in DEFAULT_NAMES:
+        if t in (key, DEFAULT_NAMES[key].lower(), names[key].lower()):
+            return key
+    return None
 
 # frame = (arms, legs, face, swing, dy, fx)
 CHEER = {
@@ -431,6 +467,7 @@ class Squad:
         self.lead = ROTATION[0]
         self.message = ""
         self.name = ""
+        self.names = hero_names()
         self.accent = HEROES[self.lead]["accent"]
         self.frame = 0
         self.celebrate_until = 0.0
@@ -496,7 +533,8 @@ class Squad:
         self.celebrate_until = now + 8
         self.celebrate_reason = reason
 
-    def update(self, s: Optional[Snapshot], now: float, _brand: str = "") -> None:
+    def update(self, s: Optional[Snapshot], now: float, _brand: str = "", names: object = None) -> None:
+        self.names = hero_names(names)
         mood, msg = self._mood(s, now)
         lead = "pete" if mood == "nervous" else ROTATION[int(now / 20) % len(ROTATION)]
         if mood != self.mood or lead != self.lead:
@@ -504,7 +542,7 @@ class Squad:
             self.particles = []
         self.mood, self.lead, self.message = mood, lead, msg
         crew = mood in ("panic", "celebrate", "nap") and not self.mini
-        self.name = "The crew" if crew else HEROES[lead]["name"]
+        self.name = self.names["crew"] if crew else self.names[lead]
         self.accent = "#e9e9ee" if crew else HEROES[lead]["accent"]
 
     def _mood(self, s: Optional[Snapshot], now: float) -> Tuple[str, str]:
@@ -533,13 +571,14 @@ class Squad:
             return "nervous", f"{worst.label} limit at {worst.used_percent:.0f}%. Easy does it."
         lead = ROTATION[int(now / 20) % len(ROTATION)]
         early = s.fraction < 0.5
+        boss = self.names["bossing"]
         lines = {
             "liam": [f"Charged up! Only {pct}% used." if early else f"{pct}% used. Still full speed!",
-                     f"Zap! {left} to spare.", "Ikuzo! Full speed ahead, Bossing!"],
+                     f"Zap! {left} to spare.", f"Ikuzo! Full speed ahead, {boss}!"],
             "pete": [f"Smooth. {pct}% used." if early else f"Past halfway, {pct}%. Keep it cool.",
-                     f"Ice cold. {left} left.", "Relax, Bossing. We got this."],
+                     f"Ice cold. {left} left.", f"Relax, {boss}. We got this."],
             "diane": [f"Let's light it up! {pct}% used." if early else f"{pct}% used. Still on fire!",
-                      f"{left} to spare. Boom!", "Lighting it up for you, Bossing!"],
+                      f"{left} to spare. Boom!", f"Lighting it up for you, {boss}!"],
             "bossing": [f"Under control. Only {pct}% used." if early else f"{pct}% used. I call the shots.",
                         f"Smart move: {left} to spare.", "Boss mode: ON."],
         }[lead]

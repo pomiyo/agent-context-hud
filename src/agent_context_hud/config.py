@@ -20,6 +20,7 @@ DEFAULTS: Dict[str, Any] = {
     "ignore_cwd_contains": [],   # e.g. ["/.orca/bots/"] to hide automated sessions
     "antigravity_quota_refresh": True,  # run `agy usage` now and then so app/IDE sessions show quota
     "squad": True,               # the pixel-art hero crew (Bossing, Liam, Pete & Diane) under the numbers
+    "hero_names": {},            # renames, e.g. {"bossing": "Sam", "crew": "Team Sam"}; see `context-hud rename`
     "sources": {name: True for name in SOURCES},
     "port": 47213,               # localhost port used as the single-instance lock / stop channel
 }

@@ -41,6 +41,19 @@ The **Overclock Crew**, four original pixel-art heroes, lives under the numbers 
 In the one-line view the current hero appears as a mini sprite at the left end. Turn the crew off
 with right-click → *Hero crew*, or `context-hud config squad false`.
 
+**Rename them** to anything you like (up to 14 characters): right-click → *Rename heroes*, or
+from the terminal:
+
+```sh
+context-hud rename bossing Sam       # the boss is you, so give him your name
+context-hud rename liam Kenji
+context-hud rename crew Team Sam     # what the bubble says when they all come out
+context-hud rename                   # list the current names
+context-hud rename liam --reset      # back to the default (--reset alone resets everyone)
+```
+
+The other heroes cheer the boss by whatever name you give him ("Relax, Sam. We got this.").
+
 ---
 
 ## Install
@@ -146,7 +159,7 @@ anything to your computer that the HUD could read.
   - Show the latest active session / Show every tool
   - Follow tool: stick to one tool
   - Pin a session: stick to one conversation
-  - Compact, Hero crew, Opacity, Move to top-right corner
+  - Compact, Hero crew, Rename heroes, Opacity, Move to top-right corner
   - Open data folder, Quit
 
 ### Commands
@@ -162,6 +175,7 @@ anything to your computer that the HUD could read.
 | `context-hud setup hermes --profile NAME` | connect a specific Hermes profile (`--all-profiles` for every one) |
 | `context-hud uninstall [tool]` | undo setup and put your original settings back |
 | `context-hud config` | show all settings; `context-hud config KEY VALUE` changes one |
+| `context-hud rename [HERO NAME]` | list or rename the heroes (`bossing`, `liam`, `pete`, `diane`, `crew`); `--reset` restores defaults |
 
 ### Settings
 
@@ -172,6 +186,7 @@ Change these with `context-hud config KEY VALUE`. The open HUD picks up the chan
 | `mode` | `latest` | `latest` = one card for the session you used last · `all` = one row per tool |
 | `compact` | `false` | the one-line view |
 | `squad` | `true` | the pixel-art hero crew (Bossing, Liam, Pete & Diane) under the numbers |
+| `hero_names` | `{}` | the heroes' names, e.g. `'{"bossing": "Sam"}'` (easier: `context-hud rename`) |
 | `follow_source` | `any` | `claude-code`, `codex`, `antigravity` or `hermes` to stick to one tool |
 | `opacity` | `1.0` | how see-through the window is, e.g. `0.85` |
 | `max_age_hours` | `72` | sessions idle longer than this are hidden |
