@@ -25,8 +25,8 @@ The **Overclock Crew**, three original pixel-art heroes, lives under the numbers
 
 | Hero | Look | Power |
 |---|---|---|
-| **Liam** | teal spiky hair, goggles, yellow bolt hoodie, glowing hoverboard | lightning sparks |
-| **Pete** | beanie, shades, ice-blue puffer, orange scarf | snowflakes |
+| **Liam** | pink spiky hair, goggles, yellow bolt hoodie, glowing hoverboard | lightning sparks |
+| **Pete** | rainbow hair under a beanie, shades, ice-blue puffer, orange scarf | snowflakes |
 | **Diane** | black high bun with a magenta streak, magenta bomber, gold gauntlets | firework bursts |
 
 | The crew… | when |

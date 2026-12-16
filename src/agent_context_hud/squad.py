@@ -1,8 +1,8 @@
 """The Overclock Crew: three original pixel-art heroes (Liam, Pete and Diane) who live on a small
 stage under the HUD and react to your numbers.
 
-  Liam   lightning rider: teal spiky hair, goggles, yellow bolt hoodie, glowing hoverboard; sparks
-  Pete   frost: beanie, shades, ice-blue puffer, orange scarf; snowflakes
+  Liam   lightning rider: pink spiky hair, goggles, yellow bolt hoodie, glowing hoverboard; sparks
+  Pete   frost: rainbow hair under a beanie, shades, ice-blue puffer, orange scarf; snowflakes
   Diane  fireworks: black high bun with a magenta streak, magenta bomber, gold gauntlets; bursts
 
 Moods: cheer (one hero at a time, taking turns), nervous (Pete keeps it chill), panic (the whole
@@ -31,13 +31,14 @@ SWEAT = "#7cc8ff"
 HEROES: Dict[str, dict] = {
     "liam": {
         "name": "Liam", "accent": "#ffd23f", "skin": "#ffd9b8", "skin_sh": "#efb48f",
-        "hair": "#35e0c8", "hair_hi": "#a8f7ec", "band": "#2a2f45", "lens": "#ffd23f",
+        "hair": "#ff6fb8", "hair_hi": "#ffc9e6", "band": "#2a2f45", "lens": "#ffd23f",
         "top": "#ffd23f", "top_sh": "#d99f12", "mark": "#2a2f45", "pants": "#2f3a66", "shoe": WHITE,
         "hand": "#ffd9b8", "board": "#3b4263", "glow": ("#4df3ff", "#1aa9c4"), "wide": False,
     },
     "pete": {
         "name": "Pete", "accent": "#8fd3ff", "skin": "#b9774d", "skin_sh": "#98603c",
-        "beanie": "#2d3f86", "beanie_hi": "#4d68c9", "hair": "#3b2417", "shades": "#14161f", "glint": "#8fd3ff",
+        "beanie": "#2d3f86", "beanie_hi": "#4d68c9", "shades": "#14161f", "glint": "#8fd3ff",
+        "rainbow": ("#ff5a5f", "#ff9f1c", "#ffe14d", "#4fd67a", "#4da6ff", "#9b6bff"),
         "top": "#8fd3ff", "top_sh": "#58a6df", "quilt": "#dff3ff", "scarf": "#ff8a3d", "scarf_sh": "#d6672a",
         "pants": "#33415e", "shoe": "#5b6478", "hand": "#b9774d", "wide": True,
     },
@@ -162,8 +163,12 @@ def _head(g: _Grid, hk: str, h: dict, face: str, oy: int) -> None:
         for x in range(10, 17, 2):
             g.put(x, 3 + oy, h["beanie_hi"])
         g.rect(9, 7 + oy, 17, 7 + oy, h["beanie_hi"])  # folded brim
-        g.put(9, 8 + oy, h["hair"])
-        g.put(17, 8 + oy, h["hair"])
+        rainbow = h["rainbow"]
+        for x in range(10, 17):  # rainbow bangs under the brim
+            g.put(x, 8 + oy, rainbow[(x - 10) % len(rainbow)])
+        for i, col in enumerate(rainbow[:5]):  # side locks flaring out, striped top to bottom
+            for x in ((9, 17) if i < 1 else (8, 9, 17, 18)):
+                g.put(x, 8 + i + oy, col)
     elif hk == "diane":
         hair = h["hair"]
         g.rect(10, 5 + oy, 16, 6 + oy, hair)
