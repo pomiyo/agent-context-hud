@@ -43,6 +43,41 @@ def _session_info(hermes_home: str, session_id: str) -> Tuple[Optional[str], Opt
     return title, source
 
 
+_prompts: Dict[Tuple[str, str], Tuple[Optional[float], float]] = {}
+
+
+def _last_prompt(hermes_home: str, session_id: str) -> Optional[float]:
+    """When you last sent a message in this session (Hermes' messages table). Rows Hermes adds
+    itself (process/delegation notices) don't count; mid-turn steering messages do."""
+    if not hermes_home or not session_id:
+        return None
+    key = (hermes_home, session_id)
+    hit = _prompts.get(key)
+    if hit and time.time() - hit[1] < 2:
+        return hit[0]
+    ts: Optional[float] = None
+    db = Path(hermes_home) / "state.db"
+    if db.exists():
+        try:
+            con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=0.2)
+            try:
+                row = con.execute(
+                    "SELECT MAX(timestamp) FROM messages WHERE session_id = ? AND role = 'user'"
+                    " AND (display_kind IS NULL OR display_kind = '' OR display_kind = 'steer')",
+                    (session_id,)).fetchone()
+                ts = num(row[0]) if row else None
+            except sqlite3.OperationalError:  # older Hermes without display_kind
+                row = con.execute("SELECT MAX(timestamp) FROM messages WHERE session_id = ? AND role = 'user'",
+                                  (session_id,)).fetchone()
+                ts = num(row[0]) if row else None
+            finally:
+                con.close()
+        except Exception:
+            ts = None
+    _prompts[key] = (ts, time.time())
+    return ts
+
+
 def collect(cutoff: float) -> List[Snapshot]:
     base = paths.feeds("hermes")
     usage: Dict[Tuple[str, str], dict] = {}
@@ -77,6 +112,7 @@ def collect(cutoff: float) -> List[Snapshot]:
             cwd=str(d.get("cwd") or ""),
             compact_at=int(num(d.get("compact_at"))) if num(d.get("compact_at")) else None,
             compact_estimated=bool(d.get("compact_at_estimated")),
+            prompt_at=_last_prompt(str(d.get("hermes_home") or ""), sid),
         )
         u = usage.get((profile, provider))
         if u:

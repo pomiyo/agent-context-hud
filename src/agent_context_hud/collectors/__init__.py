@@ -44,5 +44,7 @@ def collect_all(cfg: Config, errors: Dict[str, str] | None = None, refresh: bool
             if ignore and s.cwd and any(p in s.cwd.replace("\\", "/") for p in ignore):
                 continue
             out.append(s)
-    out.sort(key=lambda s: s.updated_at, reverse=True)
+    # Most recently *used* first: the session you last sent a message in, not the one whose agent
+    # happened to take the latest step (a busy agent would otherwise hold the HUD forever).
+    out.sort(key=lambda s: (s.last_used, s.updated_at), reverse=True)
     return out

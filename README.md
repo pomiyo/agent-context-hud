@@ -18,8 +18,9 @@ Linux**.
   <img src="docs/compact.png" width="398" alt="Compact one-line view with a mini hero">
 </p>
 
-It follows whichever tool you used last, or it can show every tool at once (above, right).
-Double-click it for the one-line view.
+It follows whichever tool you used last, meaning the session where you last sent a message, so an
+agent that keeps working on its own doesn't steal the view from the app you just switched to. It
+can also show every tool at once (above, right). Double-click it for the one-line view.
 
 The **Overclock Crew**, four original pixel-art heroes, lives under the numbers and reacts to them:
 

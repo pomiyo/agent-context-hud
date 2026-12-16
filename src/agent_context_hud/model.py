@@ -41,6 +41,15 @@ class Snapshot:
     limits: List[Limit] = field(default_factory=list)
     limits_note: str = ""
     limits_as_of: Optional[float] = None
+    prompt_at: Optional[float] = None  # when the user last sent a message in this session (if known)
+
+    @property
+    def last_used(self) -> float:
+        """When the user last used this session: their last message, not the agent's last step.
+        An agent that keeps working on its own must not steal the HUD from the app you just used."""
+        if self.prompt_at:
+            return min(self.prompt_at, self.updated_at or self.prompt_at)
+        return self.updated_at
 
     @property
     def key(self) -> str:

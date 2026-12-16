@@ -100,7 +100,10 @@ def _parse_transcript(path: Path, size: int) -> Optional[dict]:
     meta: dict = {}
     result: Optional[dict] = None
     peak = 0
+    prompt_ts: Optional[float] = None
     for raw in reversed(lines):
+        if prompt_ts is None and b'"type":"user"' in raw:
+            prompt_ts = _prompt_time(raw)
         if b'"assistant"' not in raw or b'"usage"' not in raw:
             if not meta and b'"entrypoint"' in raw:
                 try:
@@ -136,7 +139,39 @@ def _parse_transcript(path: Path, size: int) -> Optional[dict]:
             result["entrypoint"] = meta["entrypoint"]
         if not result["cwd"] and meta.get("cwd"):
             result["cwd"] = meta["cwd"]
+        if prompt_ts is None:  # your last message is older than the tail we read: use its start as a bound
+            prompt_ts = _first_ts(lines)
+        result["prompt_ts"] = prompt_ts
     return result
+
+
+def _prompt_time(raw: bytes) -> Optional[float]:
+    """Timestamp of a transcript line if it is a message you typed (not a tool result or a
+    system-injected note), else None."""
+    try:
+        o = json.loads(raw)
+    except ValueError:
+        return None
+    if o.get("type") != "user" or o.get("isSidechain") or o.get("isMeta") or o.get("isCompactSummary"):
+        return None
+    content = (o.get("message") or {}).get("content")
+    if isinstance(content, list):
+        if any(isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
+            return None
+    elif not isinstance(content, str):
+        return None
+    return parse_iso(o.get("timestamp"))
+
+
+def _first_ts(lines: List[bytes]) -> Optional[float]:
+    for raw in lines[:50]:
+        try:
+            ts = parse_iso(json.loads(raw).get("timestamp"))
+        except (ValueError, AttributeError):
+            continue
+        if ts:
+            return ts
+    return None
 
 
 def _surface(entrypoint: str) -> str:
@@ -185,8 +220,6 @@ def collect(cutoff: float) -> List[Snapshot]:
             continue
         sid = path.stem
         have = snaps.get(sid)
-        if have and have.updated_at >= st.st_mtime - 10:
-            continue  # the status line already has this reply
         cached = _transcript_cache.get(str(path))
         if cached and cached[0] == st.st_mtime and cached[1] == st.st_size:
             t = cached[2]
@@ -196,6 +229,10 @@ def collect(cutoff: float) -> List[Snapshot]:
             except OSError:
                 t = None
             _transcript_cache[str(path)] = (st.st_mtime, st.st_size, t)
+        if have and t:
+            have.prompt_at = t.get("prompt_ts")  # the status line doesn't say when you last typed
+        if have and have.updated_at >= st.st_mtime - 10:
+            continue  # the status line already has this reply
         if not t:
             continue
         model = str(t["model"])
@@ -227,6 +264,7 @@ def collect(cutoff: float) -> List[Snapshot]:
             surface=_surface(str(t.get("entrypoint") or "")),
             title=os.path.basename(cwd.rstrip("/\\")) if cwd else "",
             cwd=cwd,
+            prompt_at=t.get("prompt_ts"),
         )
 
     # Plan windows are account-wide: take the freshest reading that has reset times, else the

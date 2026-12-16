@@ -131,7 +131,14 @@ def _parse(path: Path, size: int) -> Optional[dict]:
         lines = lines[1:]
     result: Optional[dict] = None
     peak = 0
+    prompt_ts: Optional[float] = None
     for raw in reversed(lines):
+        if prompt_ts is None and b'"USER_INPUT"' in raw:
+            try:
+                prompt_ts = parse_iso(json.loads(raw).get("created_at"))
+            except ValueError:
+                pass
+            continue
         if b'"input_tokens"' not in raw:
             continue
         try:
@@ -147,6 +154,15 @@ def _parse(path: Path, size: int) -> Optional[dict]:
     if result is not None:
         result["peak"] = peak
         result["title"] = _title_from(head)
+        if prompt_ts is None:  # your last message is older than the tail we read: use its start as a bound
+            for raw in lines[:50]:
+                try:
+                    prompt_ts = parse_iso(json.loads(raw).get("created_at"))
+                except (ValueError, AttributeError):
+                    continue
+                if prompt_ts:
+                    break
+        result["prompt_ts"] = prompt_ts
     return result
 
 
@@ -269,8 +285,6 @@ def collect(cutoff: float) -> List[Snapshot]:
     for path, surface, st in _transcript_files(cutoff):
         sid = path.parent.parent.parent.name
         have = snaps.get(sid)
-        if have and have.updated_at >= st.st_mtime - 10:
-            continue  # the agy status line already has this reply
         key = str(path)
         cached = _cache.get(key)
         if cached and cached[0] == st.st_mtime and cached[1] == st.st_size:
@@ -281,6 +295,10 @@ def collect(cutoff: float) -> List[Snapshot]:
             except OSError:
                 t = None
             _cache[key] = (st.st_mtime, st.st_size, t)
+        if have and t:
+            have.prompt_at = t.get("prompt_ts")  # the status line doesn't say when you last typed
+        if have and have.updated_at >= st.st_mtime - 10:
+            continue  # the agy status line already has this reply
         if not t:
             continue
         if have:  # newer transcript than status line: keep its window, refresh the count
@@ -307,6 +325,7 @@ def collect(cutoff: float) -> List[Snapshot]:
             provider="google",
             surface=surface,
             title=str(t.get("title") or ""),
+            prompt_at=t.get("prompt_ts"),
         )
 
     # Quota is per account: the newest reading (agy status line or `agy usage`) applies to every

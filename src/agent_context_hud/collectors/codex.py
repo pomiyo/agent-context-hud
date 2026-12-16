@@ -84,11 +84,23 @@ def _parse(path: str, size: int) -> Optional[dict]:
     if chunk < size:
         lines = lines[1:]
     info = rate = model = None
-    info_ts = rate_ts = None
+    info_ts = rate_ts = prompt_ts = None
     for raw in reversed(lines):
-        if info is not None and rate is not None and model is not None:
+        if info is not None and rate is not None and model is not None and prompt_ts is not None:
             break
-        prefix = raw[:200]
+        prefix = raw[:300]
+        if prompt_ts is None and (b'"user_message"' in prefix or b'"task_started"' in prefix):
+            # your own message: CLI logs user_message; Codex Desktop logs task_started from the composer
+            try:
+                o = json.loads(raw)
+                p = o.get("payload") or {}
+                trigger = str(((p.get("turn_attribution") or {}).get("turn_trigger")) or "")
+                if o.get("type") == "event_msg" and (p.get("type") == "user_message" or (
+                        p.get("type") == "task_started" and trigger in _USER_TRIGGERS)):
+                    prompt_ts = parse_iso(o.get("timestamp"))
+            except ValueError:
+                pass
+            continue
         if b'"token_count"' in prefix:
             try:
                 o = json.loads(raw)
@@ -109,11 +121,28 @@ def _parse(path: str, size: int) -> Optional[dict]:
                 pass
     if info is None:
         return None
+    if prompt_ts is None:  # your last message is older than the chunk we read: use its start as a bound
+        prompt_ts = _first_ts(lines)
     if model is None:
         model = _models.get(path) or _model_full_scan(path)
         if model:
             _models[path] = model
-    return {"meta": meta, "info": info, "info_ts": info_ts, "rate": rate, "rate_ts": rate_ts, "model": model}
+    return {"meta": meta, "info": info, "info_ts": info_ts, "rate": rate, "rate_ts": rate_ts, "model": model,
+            "prompt_ts": prompt_ts}
+
+
+_USER_TRIGGERS = {"", "composer", "user", "user_input", "cli", "tui"}  # not automations / sub-agents
+
+
+def _first_ts(lines: List[bytes]) -> Optional[float]:
+    for raw in lines[:50]:
+        try:
+            ts = parse_iso(json.loads(raw).get("timestamp"))
+        except (ValueError, AttributeError):
+            continue
+        if ts:
+            return ts
+    return None
 
 
 def _surface(originator: str) -> str:
@@ -168,6 +197,7 @@ def collect(cutoff: float) -> List[Snapshot]:
             surface=_surface(str(meta.get("originator") or "")),
             title=os.path.basename(cwd.rstrip("/\\")) if cwd else "",
             cwd=cwd,
+            prompt_at=parsed.get("prompt_ts"),
         ))
     _ts, rate, rate_event_ts = newest
     for s in out:
