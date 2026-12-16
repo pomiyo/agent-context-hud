@@ -19,6 +19,7 @@ import tkinter.font as tkfont
 from typing import Dict, List, Optional, Tuple
 
 from agent_context_hud import paths
+from agent_context_hud.cheerleader import Cheerleader
 from agent_context_hud.collectors import collect_all
 from agent_context_hud.config import SOURCES, Config
 from agent_context_hud.model import (
@@ -169,6 +170,10 @@ class HUD:
         self.v_follow = tk.StringVar(self.root, cfg.get("follow_source") or "any")
         self.v_compact = tk.BooleanVar(self.root, bool(cfg.get("compact")))
         self.v_opacity = tk.DoubleVar(self.root, float(cfg.get("opacity") or 0.97))
+        self.v_cheer = tk.BooleanVar(self.root, bool(cfg.get("cheerleader", True)))
+        self.cheer = Cheerleader(self.root, pixel=max(2, round(2 * self.scale)))
+        self.cheer_mini = Cheerleader(self.root, pixel=max(1, round(self.scale)), mini=True)
+        self._cheer_active: Optional[Cheerleader] = None
         self._cfg_mtime = self._config_mtime()
 
         threading.Thread(target=self._collect_loop, name="collect", daemon=True).start()
@@ -199,6 +204,7 @@ class HUD:
         self.f_row_pct_sm = mk(10.5, True)
         self.f_pill_pct = mk(14, True)
         self.f_pill_pct_sm = mk(10, True)
+        self.f_fx = mk(12, True)  # cheerleader effects (z, !)
 
     # ------------------------------------------------------------------ threads
 
@@ -393,6 +399,8 @@ class HUD:
         m.add_separator()
         m.add_checkbutton(label="Compact (double-click)", variable=self.v_compact,
                           command=lambda: self._set("compact", self.v_compact.get()))
+        m.add_checkbutton(label="Cheerleader", variable=self.v_cheer,
+                          command=lambda: self._set("cheerleader", self.v_cheer.get()))
         op = tk.Menu(m, tearoff=0)
         for v in (1.0, 0.97, 0.9, 0.8, 0.7):
             op.add_radiobutton(label=f"{int(v * 100)}%", variable=self.v_opacity, value=v,
@@ -488,6 +496,7 @@ class HUD:
         self.v_mode.set(self.cfg.get("mode") or "latest")
         self.v_follow.set(self.cfg.get("follow_source") or "any")
         self.v_compact.set(bool(self.cfg.get("compact")))
+        self.v_cheer.set(bool(self.cfg.get("cheerleader", True)))
         op = float(self.cfg.get("opacity") or 0.97)
         self.v_opacity.set(op)
         try:
@@ -552,6 +561,9 @@ class HUD:
 
     def render(self) -> None:
         self.canvas.delete("all")
+        self.cheer.box = None
+        self.cheer_mini.box = None
+        self._cheer_active: Optional[Cheerleader] = None
         mode = self.cfg.get("mode") or "latest"
         if mode == "all":
             rows = self.per_tool()
@@ -564,6 +576,8 @@ class HUD:
                 w, h, r = self.view_compact(s)
             else:
                 w, h, r = self.view_card(s)
+        if self._cheer_active and self._cheer_active.box:
+            self._cheer_active.draw(self.canvas, self.scale, self.f_fx)
         self.place(w, h)
         if self.shaped and self._placed_polished and abs(r - self._radius) > 0.1:
             from agent_context_hud import macos
@@ -626,7 +640,43 @@ class HUD:
         self.canvas.create_line(P, y, W - P, y, fill=DIVIDER)
         y += self.s(11)
         y = self._limits(s, y, now)
+        y = self._stage(s, y, now)
         return W, round(y + P - self.s(4)), RADIUS * self.scale
+
+    def _stage(self, s: Snapshot, y: float, now: float, who: str = "") -> float:
+        """The cheerleader's strip under the numbers: her sprite on the left, what she's saying on
+        the right. The animated parts are drawn by Cheerleader.draw (also between renders)."""
+        if not self.cfg.get("cheerleader", True):
+            return y
+        P, W = self.P, self.W
+        c = self.cheer
+        c.observe(self.snaps, now)
+        c.update(s, now, SOURCE_COLORS.get(s.source, ACCENT))
+        message = f"{who}: {c.message}" if who and c.mood != "celebrate" else c.message
+        y += self.s(6)
+        self.canvas.create_line(P, y, W - P, y, fill=DIVIDER)
+        y += self.s(4)
+        sw, sh = c.size
+        x1 = P - self.s(3)
+        c.box = (x1, y, x1 + sw, y + sh)
+        self._cheer_active = c
+        # speech bubble
+        bx1 = x1 + sw + self.s(8)
+        bx2 = W - P
+        pad = self.s(7)
+        tid = self.canvas.create_text(bx1 + pad, 0, text=message, font=self.f_note, fill=TEXT,
+                                      anchor="nw", width=max(40, bx2 - bx1 - 2 * pad))
+        tx1, ty1, tx2, ty2 = self.canvas.bbox(tid)
+        th = ty2 - ty1
+        top = y + sh * 0.42 - th / 2 - pad
+        self.canvas.move(tid, 0, top + pad)
+        bubble = "#262833" if c.mood not in ("nervous", "panic") else ("#3a2f1c" if c.mood == "nervous" else "#3d2024")
+        self.round_rect(bx1, top, min(bx2, tx2 + pad), top + th + 2 * pad, self.s(8), fill=bubble, outline="")
+        mid = top + (th + 2 * pad) / 2
+        self.canvas.create_polygon(bx1 + 1, mid - self.s(4), bx1 - self.s(6), mid + self.s(1), bx1 + 1, mid + self.s(4),
+                                   fill=bubble, outline="")
+        self.canvas.tag_raise(tid)
+        return y + sh
 
     def _limits(self, s: Snapshot, y: float, now: float) -> float:
         P, W = self.P, self.W
@@ -661,8 +711,18 @@ class HUD:
         base = H / 2 + (self.asc(self.f_pill_pct) - self.desc(self.f_pill_pct)) / 2
         x = self.s(14)
         brand = SOURCE_COLORS.get(s.source, TEXT2)
-        self.dot(x + self.s(3.5), H / 2, self.s(3.5), brand)
-        x += self.s(14)
+        if self.cfg.get("cheerleader", True):  # a mini cheerleader in place of the tool dot
+            m = self.cheer_mini
+            m.observe(self.snaps, now)
+            m.update(s, now, brand)
+            sw, sh = m.size
+            top = (H - sh) / 2 + self.s(1)
+            m.box = (self.s(9), top, self.s(9) + sw, top + sh)
+            self._cheer_active = m
+            x = self.s(9) + sw + self.s(4)
+        else:
+            self.dot(x + self.s(3.5), H / 2, self.s(3.5), brand)
+            x += self.s(14)
         hc = hero_color(s.pressure)
         x += self.text(x, base, pct_text(s.fraction), self.f_pill_pct, hc)
         x += self.text(x + self.s(1), base, "%", self.f_pill_pct_sm, hc) + self.s(9)
@@ -729,6 +789,10 @@ class HUD:
                 base = y + self.s(3) + self.asc(self.f_note)
                 self.text(P, base, self.fit(line, self.f_note, inner), self.f_note, TEXT3)
                 y = base + self.desc(self.f_note)
+        # the cheerleader watches whichever active tool is closest to a limit
+        active = [r for r in rows if now - r.updated_at < 600] or rows[:1]
+        focus = max(active, key=lambda r: max([r.pressure] + [(l.used_percent or 0) / 100 for l in r.limits]))
+        y = self._stage(focus, y + self.s(4), now, who=focus.source_label if len(rows) > 1 else "")
         return W, round(y + P), RADIUS * self.scale
 
     def view_empty(self) -> Tuple[int, int, float]:
@@ -756,9 +820,24 @@ class HUD:
 
     # ------------------------------------------------------------------ main loop
 
+    def _animate(self) -> None:
+        """Cheerleader frames, independent of the 1-second data refresh."""
+        delay = 400
+        try:
+            c = self._cheer_active
+            if c and c.box and self.cfg.get("cheerleader", True) and not self._quit_requested:
+                delay = c.step()
+                c.draw(self.canvas, self.scale, self.f_fx)
+        except tk.TclError:
+            return
+        except Exception:
+            log.exception("animation failed")
+        self.root.after(delay, self._animate)
+
     def run(self) -> None:
         self.snaps = collect_all(self.cfg, self.errors)
         self.root.after(0, self.tick)
+        self.root.after(300, self._animate)
         self.root.mainloop()
 
 
