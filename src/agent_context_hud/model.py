@@ -82,7 +82,7 @@ def fmt_pct(fraction: float) -> str:
 
 
 def fmt_duration(seconds: float) -> str:
-    s = int(max(0, seconds))
+    s = int(round(max(0, seconds) / 60) * 60) if seconds >= 60 else int(max(0, seconds))
     d, h, m = s // 86400, (s % 86400) // 3600, (s % 3600) // 60
     if d:
         return f"{d}d {h}h" if h else f"{d}d"
@@ -107,7 +107,8 @@ def fmt_age(seconds: float) -> str:
 
 
 def fmt_clock(epoch: float, with_day: bool = False) -> str:
-    dt = datetime.fromtimestamp(epoch)
+    # Providers stamp resets like 12:59:59.6; round so it reads 13:00, as their own UIs do.
+    dt = datetime.fromtimestamp(round(epoch / 60) * 60)
     return dt.strftime("%a %H:%M") if with_day else dt.strftime("%H:%M")
 
 

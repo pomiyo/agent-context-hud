@@ -7,7 +7,9 @@ Two inputs:
   2. ~/.claude/projects/*/*.jsonl transcripts - fallback for sessions without a status line (e.g. the
      desktop app): context used from the last assistant message's usage. The window size is learned
      from status-line data for the same model, else assumed (marked as an estimate).
-Plan windows are account-wide, so the newest status-line reading is applied to every session.
+Plan windows are account-wide, so one reading is applied to every session: the freshest of the
+status line and Hermes' Anthropic usage reading (only when Hermes borrows Claude Code's login, i.e.
+the same account), else the desktop app's own plan-usage-history.json (percentages, no resets).
 """
 
 from __future__ import annotations
@@ -21,7 +23,8 @@ from typing import Dict, List, Optional, Tuple
 from agent_context_hud import paths
 from agent_context_hud.model import Limit, Snapshot, num, parse_iso
 
-_RATE_LABELS = (("five_hour", "5h"), ("seven_day", "Week"), ("seven_day_opus", "Opus wk"),
+# Labels follow Claude's own Settings › Usage page ("Current session", "Weekly").
+_RATE_LABELS = (("five_hour", "Session"), ("seven_day", "Week"), ("seven_day_opus", "Opus wk"),
                 ("seven_day_sonnet", "Sonnet wk"), ("spend_limit", "Spend"))
 _transcript_cache: Dict[str, Tuple[float, int, Optional[dict]]] = {}
 _listing: Dict[str, object] = {"at": 0.0, "files": []}
@@ -95,6 +98,8 @@ def _parse_transcript(path: Path, size: int) -> Optional[dict]:
     if chunk < size:
         lines = lines[1:]
     meta: dict = {}
+    result: Optional[dict] = None
+    peak = 0
     for raw in reversed(lines):
         if b'"assistant"' not in raw or b'"usage"' not in raw:
             if not meta and b'"entrypoint"' in raw:
@@ -115,15 +120,23 @@ def _parse_transcript(path: Path, size: int) -> Optional[dict]:
         used = sum(int(num(u.get(k)) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
         if not used:
             continue
-        return {
-            "model": msg.get("model") or "?",
-            "used": used,
-            "ts": parse_iso(o.get("timestamp")),
-            "entrypoint": o.get("entrypoint") or meta.get("entrypoint") or "",
-            "cwd": o.get("cwd") or meta.get("cwd") or "",
-            "session_id": o.get("sessionId") or path.stem,
-        }
-    return None
+        peak = max(peak, used)  # keep scanning: an earlier peak > 200K proves a 1M window after compaction
+        if result is None:
+            result = {
+                "model": msg.get("model") or "?",
+                "used": used,
+                "ts": parse_iso(o.get("timestamp")),
+                "entrypoint": o.get("entrypoint") or meta.get("entrypoint") or "",
+                "cwd": o.get("cwd") or meta.get("cwd") or "",
+                "session_id": o.get("sessionId") or path.stem,
+            }
+    if result is not None:
+        result["peak"] = peak
+        if not result["entrypoint"] and meta.get("entrypoint"):
+            result["entrypoint"] = meta["entrypoint"]
+        if not result["cwd"] and meta.get("cwd"):
+            result["cwd"] = meta["cwd"]
+    return result
 
 
 def _surface(entrypoint: str) -> str:
@@ -140,6 +153,9 @@ def collect(cutoff: float) -> List[Snapshot]:
     learned = paths.read_json(feed / "_models.json")
     if isinstance(learned, dict):
         windows.update({k: int(v) for k, v in learned.items() if num(v)})
+    raw_inferred = paths.read_json(feed / "_models_inferred.json")
+    inferred: Dict[str, int] = ({k: int(v) for k, v in raw_inferred.items() if num(v)}
+                                if isinstance(raw_inferred, dict) else {})
 
     for p in feed.glob("*.json"):
         if p.name.startswith("_"):
@@ -189,9 +205,15 @@ def collect(cutoff: float) -> List[Snapshot]:
             have.compact_at = None
             continue
         learned_size = windows.get(model)
-        size = learned_size or (1_000_000 if "[1m]" in model else 0)
-        if not size and int(t["used"]) > 200_000:
-            size = 1_000_000  # already past 200K, so this model runs with the 1M window
+        size = learned_size or inferred.get(model) or (1_000_000 if "[1m]" in model else 0)
+        if not size and int(t.get("peak") or t["used"]) > 200_000:
+            size = 1_000_000  # this session already went past 200K, so the model runs with the 1M window
+        if int(t.get("peak") or t["used"]) > 200_000 and not learned_size and inferred.get(model) != 1_000_000:
+            inferred[model] = 1_000_000  # remember it: after a compaction usage drops below 200K again
+            try:
+                paths.write_json_atomic(feed / "_models_inferred.json", inferred)
+            except OSError:
+                pass
         cwd = str(t.get("cwd") or "")
         snaps[sid] = Snapshot(
             source="claude-code",
@@ -207,12 +229,109 @@ def collect(cutoff: float) -> List[Snapshot]:
             cwd=cwd,
         )
 
+    # Plan windows are account-wide: take the freshest reading that has reset times, else the
+    # desktop app's percentage-only history.
     rate_time, rate = newest_rate
+    options = []
+    if rate:
+        options.append((rate_time, _limits_from(rate, now)))
+    options.append(_hermes_account_limits(now))
+    options = [o for o in options if o[1]]
+    as_of, limits = max(options, key=lambda o: o[0]) if options else _desktop_history_limits(now)
     for s in snaps.values():
-        if rate:
-            s.limits = _limits_from(rate, now)
-            s.limits_as_of = rate_time
+        s.limits = list(limits)
+        s.limits_as_of = as_of or None
         if not s.limits:
-            s.limits_note = ("Plan limits show after a Claude Code CLI reply"
-                             if not rate else "")
+            s.limits_note = "Plan limits show after a Claude Code CLI reply"
     return list(snaps.values())
+
+
+# ----------------------------------------------------------------------------- other limit sources
+
+_HERMES_LABELS = {"Current session": "Session", "Current week": "Week"}
+
+
+def _hermes_home_for(profile: str) -> Path:
+    root = Path(os.environ.get("HERMES_ROOT") or (Path.home() / ".hermes"))
+    return root if profile in ("", "default") else root / "profiles" / profile
+
+
+def _hermes_borrows_claude_code_login(home: Path) -> bool:
+    """True when this Hermes profile has no Anthropic login of its own, so Hermes uses Claude Code's
+    (Keychain / ~/.claude/.credentials.json) and its usage reading is the same account as Claude Code."""
+    root = home.parent.parent if home.parent.name == "profiles" else home
+    if (home / ".anthropic_oauth.json").exists() or (root / ".anthropic_oauth.json").exists():
+        return False  # its own `hermes login` to Anthropic: possibly another account
+    auth = paths.read_json(home / "auth.json")
+    pool = auth.get("credential_pool") if isinstance(auth, dict) else None
+    entries = pool.get("anthropic") if isinstance(pool, dict) else None
+    if isinstance(entries, list):
+        for e in entries:
+            if isinstance(e, dict) and str(e.get("source") or "") != "claude_code":
+                return False
+    return True
+
+
+def _hermes_account_limits(now: float) -> Tuple[float, List[Limit]]:
+    """Newest Anthropic subscription reading the Hermes plugin recorded, if Hermes borrows Claude
+    Code's login. It's the same data as Claude's Settings › Usage page, reset times included."""
+    base = paths.feeds("hermes")
+    homes: Dict[str, Path] = {}
+    for p in (base / "sessions").glob("*.json"):
+        d = paths.read_json(p)
+        if isinstance(d, dict) and d.get("hermes_home"):
+            homes[str(d.get("profile") or "")] = Path(str(d["hermes_home"]))
+    best: Tuple[float, List[Limit]] = (0.0, [])
+    for p in (base / "usage").glob("*.json"):
+        d = paths.read_json(p)
+        if not isinstance(d, dict) or d.get("provider") != "anthropic" or d.get("source") != "oauth_usage_api":
+            continue
+        profile = str(d.get("profile") or "")
+        if not _hermes_borrows_claude_code_login(homes.get(profile) or _hermes_home_for(profile)):
+            continue
+        fetched = num(d.get("fetched_at")) or num(d.get("written_at")) or 0.0
+        limits = []
+        for w in d.get("windows") or []:
+            if not isinstance(w, dict):
+                continue
+            resets = num(w.get("reset_at"))
+            if resets and resets <= now:
+                continue
+            label = str(w.get("label") or "")
+            limits.append(Limit(_HERMES_LABELS.get(label, label), num(w.get("used_percent")), resets))
+        if limits and fetched > best[0]:
+            best = (fetched, limits)
+    return best
+
+
+def _desktop_history_path() -> Path:
+    if paths.IS_MAC:
+        base = Path.home() / "Library" / "Application Support"
+    elif paths.IS_WINDOWS:
+        base = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
+    else:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return base / "Claude" / "plan-usage-history.json"
+
+
+def _desktop_history_limits(now: float) -> Tuple[float, List[Limit]]:
+    """The Claude desktop app samples the account's 5-hour/weekly usage every ~15 min while it's
+    open (percentages only, no reset times)."""
+    d = paths.read_json(_desktop_history_path())
+    samples = d.get("samples") if isinstance(d, dict) else None
+    if not isinstance(samples, list):
+        return 0.0, []
+    samples = [x for x in samples if isinstance(x, dict) and num(x.get("t"))]
+    if not samples:
+        return 0.0, []
+    last = max(samples, key=lambda x: num(x.get("t")) or 0)
+    at = (num(last.get("t")) or 0) / 1000.0
+    if now - at > 7 * 86400:
+        return 0.0, []
+    u = last.get("u") or {}
+    limits = []
+    if now - at < 5 * 3600 and num(u.get("fh")) is not None:  # the 5-hour window has surely reset after 5h
+        limits.append(Limit("Session", num(u.get("fh")), None))
+    if num(u.get("sd")) is not None:
+        limits.append(Limit("Week", num(u.get("sd")), None))
+    return at, limits
