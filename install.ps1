@@ -8,7 +8,8 @@
 #   AGENT_CONTEXT_HUD_YES=1   answer yes to every question (non-interactive)
 $ErrorActionPreference = "Stop"
 
-$RepoUrl = "git+https://github.com/pomiyo/agent-context-hud"
+# A source archive, so installing needs neither git nor a GitHub login.
+$RepoUrl = "agent-context-hud @ https://github.com/pomiyo/agent-context-hud/archive/refs/heads/main.tar.gz"
 $Src = $env:AGENT_CONTEXT_HUD_SOURCE
 if (-not $Src) {
     if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot "pyproject.toml"))) { $Src = $PSScriptRoot }
@@ -25,7 +26,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 
 # uv's managed Pythons ship with Tk, so the window works without extra installs.
 Say "Installing agent-context-hud from $Src"
-uv tool install --force --reinstall --python 3.12 "$Src"
+uv tool install --force --reinstall --refresh --python 3.12 "$Src"
 
 $BinDir = (uv tool dir --bin) 2>$null
 if (-not $BinDir) { $BinDir = "$env:USERPROFILE\.local\bin" }

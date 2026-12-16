@@ -9,7 +9,8 @@
 #   AGENT_CONTEXT_HUD_YES=1   answer yes to every question (non-interactive)
 set -eu
 
-REPO_URL="git+https://github.com/pomiyo/agent-context-hud"
+# A source archive, so installing needs neither git nor a GitHub login.
+REPO_URL="agent-context-hud @ https://github.com/pomiyo/agent-context-hud/archive/refs/heads/main.tar.gz"
 SRC="${AGENT_CONTEXT_HUD_SOURCE:-}"
 if [ -z "$SRC" ]; then
   HERE="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
@@ -30,7 +31,7 @@ fi
 
 # uv's managed Pythons ship with Tk, so the window works without system packages.
 say "Installing agent-context-hud from $SRC"
-uv tool install --force --reinstall --python 3.12 "$SRC"
+uv tool install --force --reinstall --refresh --python 3.12 "$SRC"
 
 BIN_DIR="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
 HUD="$BIN_DIR/context-hud"

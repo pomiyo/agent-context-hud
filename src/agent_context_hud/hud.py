@@ -688,6 +688,9 @@ class HUD:
         P, W = self.P, self.W
         inner = W - 2 * P
         y = P - self.s(1)
+        amounts = [f"{fmt_tokens(s.context_used)} / {'≈' if s.context_estimated else ''}{fmt_tokens(s.context_max)}"
+                   for s in rows]
+        amount_col = max(self.f_meta.measure(a) for a in amounts)  # same bar length on every row
         for i, s in enumerate(rows):
             if i:
                 y += self.s(11)
@@ -708,11 +711,9 @@ class HUD:
             hc = hero_color(s.pressure)
             nw = self.text(P, base, pct_text(s.fraction), self.f_row_pct, hc)
             nw += self.text(P + nw + self.s(1), base, "%", self.f_row_pct_sm, hc) + self.s(1)
-            approx = "≈" if s.context_estimated else ""
-            amt = f"{fmt_tokens(s.context_used)} / {approx}{fmt_tokens(s.context_max)}"
-            amw = self.text(W - P, base, amt, self.f_meta, TEXT2, right=True)
+            amw = self.text(W - P, base, amounts[i], self.f_meta, TEXT2, right=True)
             bx = P + max(nw, self.s(44)) + self.s(8)
-            bw = (W - P - amw - self.s(10)) - bx
+            bw = (W - P - max(amw, amount_col) - self.s(10)) - bx
             bh = self.s(6)
             mid = base - self.asc(self.f_meta) * 0.38
             self.pill(bx, mid - bh / 2, bw, bh, s.fraction, level_color(s.pressure),

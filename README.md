@@ -1,77 +1,221 @@
 # Agent Context HUD
 
-A small always-on-top window that shows, for the AI coding agent you are using right now:
+A small floating window that stays on top of everything and shows, for the AI coding agent you're
+using right now:
 
-- **Context used**, compared with the model's **context window**, and where the agent will **auto-compact**
-- **Plan limits and when they reset**, e.g. Claude's 5-hour and weekly windows, Codex's
-  5h/weekly/monthly windows, and Antigravity's 5h/weekly quota
+- **how full the context window is**, and where the agent will **auto-compact**
+- **your plan limits** (5-hour, weekly …) and **when they reset**
 
-```
-● claude-opus-5-5                         Claude Code
-refactor auth · cli · just now
-Context                               84K / 1M   8.4%
-[███░░░░░░░░░░░░░░░░░░░░░░░░░░|░░░░░░░]
-auto-compacts at ≈800K · 716K to go
-────────────────────────────────────────────────
-5h      ▓▓░░░  32%           resets 2h 2m · 19:50
-Week    ▓░░░░  12%                resets Sun 08:53
-```
+It works with **Claude Code, Codex, Google Antigravity and Hermes Agent**, on **macOS, Windows and
+Linux**.
 
-It follows whichever tool you used last, or it can show every tool at once. It runs on
-**Windows, macOS and Linux** and only uses Python and Tk, with no other dependencies.
+<p align="center">
+  <img src="docs/card.png" width="346" alt="The HUD showing a Claude Code session: 38% of a 1M context, auto-compacts at 800K, Session 32% and Week 12% limits with reset times">
+  &nbsp;
+  <img src="docs/all-tools.png" width="346" alt="Show-every-tool view: Claude Code, Antigravity, Codex and Hermes, each with context bar and limits">
+</p>
+<p align="center">
+  <img src="docs/compact.png" width="386" alt="Compact one-line view">
+</p>
 
-## Supported tools
+It follows whichever tool you used last, or it can show every tool at once (above, right).
+Double-click it for the one-line view.
 
-| Tool | How it's read | What you get |
-|---|---|---|
-| **Claude Code** (CLI, IDE) | its official `statusLine` JSON, through a wrapper that keeps your existing status line | exact context window, auto-compact point, 5h / 7-day limits and resets |
-| **Claude desktop app** (Code tab) | session transcripts in `~/.claude/projects` | context used; window learned from your CLI sessions (≈ when guessed); account limits from the latest CLI reading |
-| **Codex** (CLI, IDE, Codex desktop) | rollout logs in `~/.codex/sessions` (nothing to install) | context used vs. effective window, rate-limit windows and resets |
-| **Antigravity CLI** (`agy`) | its `statusLine` JSON | context window, Gemini / 3rd-party 5h and weekly quota with resets |
-| **Hermes Agent** | a Hermes plugin (`context-hud`) | the live window Hermes enforces, the auto-compaction point, provider plan windows where Hermes can read them (Claude subscription, ChatGPT/Codex login, OpenRouter credits, OpenCode Zen) |
-
-The Antigravity *IDE* doesn't expose a status feed. Its quota is account-wide, though, so the
-`agy` reading covers it too.
+---
 
 ## Install
 
-One line (installs [uv](https://docs.astral.sh/uv/) if it's missing; uv's Pythons include Tk):
+**macOS / Linux**
 
 ```sh
-# macOS / Linux
 curl -fsSL https://raw.githubusercontent.com/pomiyo/agent-context-hud/main/install.sh | sh
 ```
 
+**Windows** (PowerShell)
+
 ```powershell
-# Windows (PowerShell)
 irm https://raw.githubusercontent.com/pomiyo/agent-context-hud/main/install.ps1 | iex
 ```
 
-Or from a checkout: `sh install.sh` / `powershell -ExecutionPolicy Bypass -File install.ps1`.
-Or by hand: `uv tool install --python 3.12 git+https://github.com/pomiyo/agent-context-hud`,
-then `context-hud setup` and `context-hud start`.
+The installer:
 
-The installer asks before it changes each tool. It backs up every settings file it edits to
-`~/.agent-context-hud/backups/`.
+1. installs [uv](https://docs.astral.sh/uv/) if you don't have it. uv brings its own Python with
+   Tk, so you don't need to install Python yourself.
+2. installs the `context-hud` command.
+3. finds the agents you have and **asks before connecting each one**. Every settings file it changes
+   is backed up first to `~/.agent-context-hud/backups/`.
+4. starts the HUD in the top-right corner of your screen.
+
+<details>
+<summary>Other ways to install</summary>
+
+From a copy of this repo (e.g. a USB stick or `git clone`):
+
+```sh
+sh install.sh                                         # macOS / Linux
+powershell -ExecutionPolicy Bypass -File install.ps1  # Windows
+```
+
+By hand with uv:
+
+```sh
+uv tool install --python 3.12 "agent-context-hud @ https://github.com/pomiyo/agent-context-hud/archive/refs/heads/main.tar.gz"
+context-hud setup     # connect your agents (asks first)
+context-hud start
+```
+
+Answer yes to every question (for scripts): set `AGENT_CONTEXT_HUD_YES=1` before running the
+installer.
+</details>
+
+**Requirements:** macOS, Windows, or Linux with an X11 or XWayland desktop. On minimal
+Linux systems you may need the X libraries:
+`sudo apt install libx11-6 libxext6 libxrender1 libxft2 libxss1`.
+
+**Update:** run the same install line again.
+
+---
+
+## Supported tools
+
+| Tool | Context | Plan limits | Setup |
+|---|---|---|---|
+| **Claude Code** in a terminal | exact, plus the auto-compact point | 5-hour and weekly, with resets¹ | `context-hud setup claude-code` |
+| **Claude Code** in the desktop app (Code tab) or the VS Code extension | used: exact · window: ≈ estimate² | borrowed from the terminal or Hermes³ | none |
+| **Codex**: CLI, IDE extension and Codex desktop app | exact | 5-hour, weekly, monthly, with resets¹ | none |
+| **Antigravity CLI** (`agy`) | exact | 5-hour and weekly quota, with resets | `context-hud setup antigravity` |
+| **Antigravity app and IDE** | used: exact · window: ≈ estimate² | via `agy usage`⁴ | none |
+| **Hermes Agent**: CLI and desktop app, any provider | exact, plus the auto-compact point | when the provider reports them⁵ | `context-hud setup hermes` |
+
+1. Limits appear when you're signed in with a subscription (Claude Pro/Max/Team, ChatGPT). With an
+   API key there are no plan windows to show.
+2. These apps record how many tokens a conversation uses but not the model's maximum, so the HUD
+   estimates it (shown with **≈**). It learns the exact size as soon as you use the same model in
+   that tool's terminal version.
+3. Limits are per account, so a reading from the Claude Code terminal, or from Hermes when it uses
+   Claude Code's login, covers desktop sessions too. Otherwise it falls back to the desktop app's own
+   usage history, which has percentages but no reset times.
+4. The running HUD occasionally runs `agy usage` (the official CLI, using its own sign-in) to get
+   your quota. Turn this off with `context-hud config antigravity_quota_refresh false`.
+5. Claude subscription, ChatGPT/Codex sign-in, OpenRouter credits and OpenCode Zen. Local and
+   API-key providers show context only.
+
+Plain chats in the Claude or ChatGPT apps, or on their websites, aren't shown: they don't write
+anything to your computer that the HUD could read.
+
+---
 
 ## Use
 
-- **Drag** to move it · **double-click** to switch to the one-line view · **right-click** for the menu
-  (show every tool, follow one tool, pin a session, opacity, quit)
-- `context-hud start | stop | status | doctor`
-- `context-hud setup [claude-code|antigravity|hermes|autostart]` and `context-hud uninstall …`,
-  which puts your original status lines back
-- `context-hud config <key> <json>`, e.g. `context-hud config mode all`,
-  `context-hud config ignore_cwd_contains '["/bots/"]'` to hide automated sessions
+### Reading it
 
-All data stays local in `~/.agent-context-hud/` (or `$AGENT_CONTEXT_HUD_HOME`). Nothing is sent
-anywhere.
+| | |
+|---|---|
+| **38%** | how full the context window is. Calm blue is fine; it turns **amber** at 70% and **red** at 90% of the auto-compact point. |
+| **384K / 1M** | tokens in use / the model's context window. **≈** means estimated. |
+| **white notch** on the bar | where the agent will auto-compact (summarize and shrink the conversation) |
+| **Session / 5h, Week** | your plan limits, and **↻** when each resets |
+| **Limits as of 20m ago** | limits only refresh when the tool makes a request, so this tells you how fresh they are |
+| **dot by the tool name** | in color while the tool is active, grey once it's been idle for 3 minutes |
 
-## Notes
+### Mouse
 
-- Linux: the window uses X11 (XWayland works). On some Wayland compositors, keeping it always on top
-  depends on the compositor.
-- Context "used" is what the last request sent to the model, which is the same number each tool
-  shows itself. Codex counts its last request's total tokens, as its own UI does.
-- Plan limits only refresh when a tool makes a request. If you've been idle, it shows
-  "limits as of …".
+- **Drag** to move it (it remembers where you put it)
+- **Double-click** to switch between the card and the one-line view
+- **Right-click** (Mac: Control-click or two-finger click) for the menu:
+  - Show the latest active session / Show every tool
+  - Follow tool: stick to one tool
+  - Pin a session: stick to one conversation
+  - Compact, Opacity, Move to top-right corner
+  - Open data folder, Quit
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `context-hud` or `context-hud start` | open the HUD |
+| `context-hud stop` | close it |
+| `context-hud status` | print the same information in the terminal (`--all` for every session, `--json` for scripts) |
+| `context-hud doctor` | check which tools are connected and when each last reported |
+| `context-hud setup [tool]` | connect a tool: `claude-code`, `antigravity`, `hermes`, `autostart`, or nothing for all |
+| `context-hud setup autostart` | open the HUD automatically when you log in |
+| `context-hud setup hermes --profile NAME` | connect a specific Hermes profile (`--all-profiles` for every one) |
+| `context-hud uninstall [tool]` | undo setup and put your original settings back |
+| `context-hud config` | show all settings; `context-hud config KEY VALUE` changes one |
+
+### Settings
+
+Change these with `context-hud config KEY VALUE`. The open HUD picks up the change within a second.
+
+| Key | Default | |
+|---|---|---|
+| `mode` | `latest` | `latest` = one card for the session you used last · `all` = one row per tool |
+| `compact` | `false` | the one-line view |
+| `follow_source` | `any` | `claude-code`, `codex`, `antigravity` or `hermes` to stick to one tool |
+| `opacity` | `1.0` | how see-through the window is, e.g. `0.85` |
+| `max_age_hours` | `72` | sessions idle longer than this are hidden |
+| `ignore_cwd_contains` | `[]` | hide sessions whose folder contains a text, e.g. `'["/bots/"]'` for automated agents |
+| `antigravity_quota_refresh` | `true` | run `agy usage` now and then so Antigravity app sessions show quota |
+
+---
+
+## Uninstall
+
+```sh
+context-hud stop
+context-hud uninstall            # restores your Claude Code / agy status lines, removes the Hermes plugin and autostart
+uv tool uninstall agent-context-hud
+```
+
+Then delete `~/.agent-context-hud` if you also want to remove its data and backups.
+
+---
+
+## Privacy
+
+- **Reads your own files only.** Everything comes from files the agents already write on your
+  computer: status-line output, session logs, transcripts. The HUD keeps its copies in
+  `~/.agent-context-hud/`, or wherever `$AGENT_CONTEXT_HUD_HOME` points.
+- **Sends nothing.** The HUD makes no network requests and never reads your passwords or API
+  tokens. The one exception is optional: it can run `agy usage`, which contacts Google with agy's
+  own sign-in to fetch your Antigravity quota (see the settings above).
+- **Keeps your status line.** If you already have a Claude Code or agy status line, the HUD wraps
+  it rather than replacing it. Your status line keeps showing exactly as before, and
+  `context-hud uninstall` restores the original.
+
+---
+
+## Troubleshooting
+
+**A tool doesn't appear.** Run `context-hud doctor`. Most tools appear after their next reply:
+- **Claude Code and `agy`:** run `context-hud setup claude-code` / `context-hud setup antigravity`
+  once, then send a message.
+- **Codex and the Antigravity app:** these appear on their own after their next reply.
+
+**Plan limits are missing.** The tool hasn't reported them yet, or you're using an API key, which
+has no plan windows. The card tells you which.
+
+**The window disappeared.** It might be off-screen after a monitor change. Right-click → *Move to
+top-right corner*, or run `context-hud stop`, then `context-hud config x null`, then
+`context-hud start`.
+
+**Linux:**
+- **Always-on-top on Wayland:** this depends on your compositor. It works under XWayland.
+- **"Tk could not load":** install the X libraries listed under Requirements.
+
+---
+
+## How it works
+
+| Tool | Where the numbers come from |
+|---|---|
+| Claude Code | the official [status line](https://code.claude.com/docs/en/statusline) JSON, captured by a small wrapper; transcripts in `~/.claude/projects` for app/IDE sessions |
+| Codex | rollout logs in `~/.codex/sessions` (`token_count` events) |
+| Antigravity | the `agy` status line JSON; app/IDE transcripts in `~/.gemini/antigravity*/brain`; `agy usage --json` for quota |
+| Hermes | a small Hermes plugin that records each request's token count and the compaction point |
+
+It's plain Python with Tkinter, with no other dependencies.
+
+## License
+
+[MIT](LICENSE)
