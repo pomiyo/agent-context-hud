@@ -19,7 +19,7 @@ import tkinter.font as tkfont
 from typing import Dict, List, Optional, Tuple
 
 from agent_context_hud import paths
-from agent_context_hud.cheerleader import Cheerleader
+from agent_context_hud.squad import Squad
 from agent_context_hud.collectors import collect_all
 from agent_context_hud.config import SOURCES, Config
 from agent_context_hud.model import (
@@ -170,10 +170,10 @@ class HUD:
         self.v_follow = tk.StringVar(self.root, cfg.get("follow_source") or "any")
         self.v_compact = tk.BooleanVar(self.root, bool(cfg.get("compact")))
         self.v_opacity = tk.DoubleVar(self.root, float(cfg.get("opacity") or 0.97))
-        self.v_cheer = tk.BooleanVar(self.root, bool(cfg.get("cheerleader", True)))
-        self.cheer = Cheerleader(self.root, pixel=max(2, round(2 * self.scale)))
-        self.cheer_mini = Cheerleader(self.root, pixel=max(1, round(self.scale)), mini=True)
-        self._cheer_active: Optional[Cheerleader] = None
+        self.v_cheer = tk.BooleanVar(self.root, bool(cfg.get("squad", True)))
+        self.cheer = Squad(self.root, pixel=max(2, round(2 * self.scale)))
+        self.cheer_mini = Squad(self.root, pixel=max(1, round(self.scale)), mini=True)
+        self._cheer_active: Optional[Squad] = None
         self._cfg_mtime = self._config_mtime()
 
         threading.Thread(target=self._collect_loop, name="collect", daemon=True).start()
@@ -204,7 +204,7 @@ class HUD:
         self.f_row_pct_sm = mk(10.5, True)
         self.f_pill_pct = mk(14, True)
         self.f_pill_pct_sm = mk(10, True)
-        self.f_fx = mk(12, True)  # cheerleader effects (z, !)
+        self.f_fx = mk(12, True)  # crew effects (z, !)
 
     # ------------------------------------------------------------------ threads
 
@@ -399,8 +399,8 @@ class HUD:
         m.add_separator()
         m.add_checkbutton(label="Compact (double-click)", variable=self.v_compact,
                           command=lambda: self._set("compact", self.v_compact.get()))
-        m.add_checkbutton(label="Cheerleader", variable=self.v_cheer,
-                          command=lambda: self._set("cheerleader", self.v_cheer.get()))
+        m.add_checkbutton(label="Hero crew (Liam, Pete & Diane)", variable=self.v_cheer,
+                          command=lambda: self._set("squad", self.v_cheer.get()))
         op = tk.Menu(m, tearoff=0)
         for v in (1.0, 0.97, 0.9, 0.8, 0.7):
             op.add_radiobutton(label=f"{int(v * 100)}%", variable=self.v_opacity, value=v,
@@ -496,7 +496,7 @@ class HUD:
         self.v_mode.set(self.cfg.get("mode") or "latest")
         self.v_follow.set(self.cfg.get("follow_source") or "any")
         self.v_compact.set(bool(self.cfg.get("compact")))
-        self.v_cheer.set(bool(self.cfg.get("cheerleader", True)))
+        self.v_cheer.set(bool(self.cfg.get("squad", True)))
         op = float(self.cfg.get("opacity") or 0.97)
         self.v_opacity.set(op)
         try:
@@ -563,7 +563,7 @@ class HUD:
         self.canvas.delete("all")
         self.cheer.box = None
         self.cheer_mini.box = None
-        self._cheer_active: Optional[Cheerleader] = None
+        self._cheer_active: Optional[Squad] = None
         mode = self.cfg.get("mode") or "latest"
         if mode == "all":
             rows = self.per_tool()
@@ -644,14 +644,14 @@ class HUD:
         return W, round(y + P - self.s(4)), RADIUS * self.scale
 
     def _stage(self, s: Snapshot, y: float, now: float, who: str = "") -> float:
-        """The cheerleader's strip under the numbers: her sprite on the left, what she's saying on
-        the right. The animated parts are drawn by Cheerleader.draw (also between renders)."""
-        if not self.cfg.get("cheerleader", True):
+        """The hero crew's strip under the numbers: the heroes on the left, a speech bubble on the
+        right (speaker's name in their colour, then the line). Squad.draw animates the heroes."""
+        if not self.cfg.get("squad", True):
             return y
         P, W = self.P, self.W
         c = self.cheer
         c.observe(self.snaps, now)
-        c.update(s, now, SOURCE_COLORS.get(s.source, ACCENT))
+        c.update(s, now)
         message = f"{who}: {c.message}" if who and c.mood != "celebrate" else c.message
         y += self.s(6)
         self.canvas.create_line(P, y, W - P, y, fill=DIVIDER)
@@ -661,20 +661,26 @@ class HUD:
         c.box = (x1, y, x1 + sw, y + sh)
         self._cheer_active = c
         # speech bubble
-        bx1 = x1 + sw + self.s(8)
+        bx1 = x1 + sw + self.s(6)
         bx2 = W - P
         pad = self.s(7)
+        wrap = max(40, bx2 - bx1 - 2 * pad)
+        nid = self.canvas.create_text(bx1 + pad, 0, text=c.name, font=self.f_src, fill=c.accent, anchor="nw")
         tid = self.canvas.create_text(bx1 + pad, 0, text=message, font=self.f_note, fill=TEXT,
-                                      anchor="nw", width=max(40, bx2 - bx1 - 2 * pad))
-        tx1, ty1, tx2, ty2 = self.canvas.bbox(tid)
-        th = ty2 - ty1
-        top = y + sh * 0.42 - th / 2 - pad
-        self.canvas.move(tid, 0, top + pad)
-        bubble = "#262833" if c.mood not in ("nervous", "panic") else ("#3a2f1c" if c.mood == "nervous" else "#3d2024")
-        self.round_rect(bx1, top, min(bx2, tx2 + pad), top + th + 2 * pad, self.s(8), fill=bubble, outline="")
+                                      anchor="nw", width=wrap)
+        nb, tb = self.canvas.bbox(nid), self.canvas.bbox(tid)
+        gap = self.s(2)
+        th = (nb[3] - nb[1]) + gap + (tb[3] - tb[1])
+        right = max(nb[2], tb[2]) + pad
+        top = y + sh * 0.45 - th / 2 - pad
+        self.canvas.move(nid, 0, top + pad)
+        self.canvas.move(tid, 0, top + pad + (nb[3] - nb[1]) + gap)
+        bubble = {"nervous": "#33301f", "panic": "#3d2024"}.get(c.mood, "#24262f")
+        self.round_rect(bx1, top, min(bx2, right), top + th + 2 * pad, self.s(9), fill=bubble, outline="")
         mid = top + (th + 2 * pad) / 2
-        self.canvas.create_polygon(bx1 + 1, mid - self.s(4), bx1 - self.s(6), mid + self.s(1), bx1 + 1, mid + self.s(4),
-                                   fill=bubble, outline="")
+        self.canvas.create_polygon(bx1 + 1, mid - self.s(4), bx1 - self.s(6), mid + self.s(1), bx1 + 1,
+                                   mid + self.s(4), fill=bubble, outline="")
+        self.canvas.tag_raise(nid)
         self.canvas.tag_raise(tid)
         return y + sh
 
@@ -711,7 +717,7 @@ class HUD:
         base = H / 2 + (self.asc(self.f_pill_pct) - self.desc(self.f_pill_pct)) / 2
         x = self.s(14)
         brand = SOURCE_COLORS.get(s.source, TEXT2)
-        if self.cfg.get("cheerleader", True):  # a mini cheerleader in place of the tool dot
+        if self.cfg.get("squad", True):  # the lead hero, mini, in place of the tool dot
             m = self.cheer_mini
             m.observe(self.snaps, now)
             m.update(s, now, brand)
@@ -789,7 +795,7 @@ class HUD:
                 base = y + self.s(3) + self.asc(self.f_note)
                 self.text(P, base, self.fit(line, self.f_note, inner), self.f_note, TEXT3)
                 y = base + self.desc(self.f_note)
-        # the cheerleader watches whichever active tool is closest to a limit
+        # the crew watches whichever active tool is closest to a limit
         active = [r for r in rows if now - r.updated_at < 600] or rows[:1]
         focus = max(active, key=lambda r: max([r.pressure] + [(l.used_percent or 0) / 100 for l in r.limits]))
         y = self._stage(focus, y + self.s(4), now, who=focus.source_label if len(rows) > 1 else "")
@@ -821,11 +827,11 @@ class HUD:
     # ------------------------------------------------------------------ main loop
 
     def _animate(self) -> None:
-        """Cheerleader frames, independent of the 1-second data refresh."""
+        """Hero-crew frames, independent of the 1-second data refresh."""
         delay = 400
         try:
             c = self._cheer_active
-            if c and c.box and self.cfg.get("cheerleader", True) and not self._quit_requested:
+            if c and c.box and self.cfg.get("squad", True) and not self._quit_requested:
                 delay = c.step()
                 c.draw(self.canvas, self.scale, self.f_fx)
         except tk.TclError:

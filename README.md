@@ -15,24 +15,30 @@ Linux**.
   <img src="docs/all-tools.png" width="346" alt="Show-every-tool view: Claude Code, Antigravity, Codex and Hermes, each with context bar and limits">
 </p>
 <p align="center">
-  <img src="docs/compact.png" width="398" alt="Compact one-line view with a mini cheerleader">
+  <img src="docs/compact.png" width="398" alt="Compact one-line view with a mini hero">
 </p>
 
 It follows whichever tool you used last, or it can show every tool at once (above, right).
 Double-click it for the one-line view.
 
-A little pixel-art **cheerleader** lives under the numbers and reacts to them:
+The **Overclock Crew**, three original pixel-art heroes, lives under the numbers and reacts to them:
 
-| She… | when |
+| Hero | Look | Power |
+|---|---|---|
+| **Liam** | teal spiky hair, goggles, yellow bolt hoodie, glowing hoverboard | lightning sparks |
+| **Pete** | beanie, shades, ice-blue puffer, orange scarf | snowflakes |
+| **Diane** | black high bun with a magenta streak, magenta bomber, gold gauntlets | firework bursts |
+
+| The crew… | when |
 |---|---|
-| cheers (pom-pom routine, sparkles) | everything's fine |
-| gets nervous (drooping pom-poms, sweat drop, amber bubble) | the context is 70% of the way to auto-compact, or a plan limit passes 80% |
-| panics (hands on cheeks, "!", red bubble) | auto-compact is imminent (90%+) or a limit is about to run out |
-| celebrates (jumps, confetti) | a plan limit resets or the conversation was just compacted |
-| naps (sitting, Zzz) | you've been idle for 10 minutes |
+| takes turns on stage, cheering you on in their own voice | everything's fine |
+| sends Pete to keep it chill (sweat drop, amber bubble) | the context is 70% of the way to auto-compact, or a plan limit passes 80% |
+| assembles in a panic ("!", red bubble) | auto-compact is imminent (90%+) or a limit is about to run out |
+| celebrates together with lightning, snow, fireworks and confetti | a plan limit resets or the conversation was just compacted |
+| falls asleep side by side (Zzz) | you've been idle for 10 minutes |
 
-Her uniform takes the current tool's colour. In the one-line view she's a mini version at the
-left end. Turn her off with right-click → *Cheerleader*, or `context-hud config cheerleader false`.
+In the one-line view the current hero appears as a mini sprite at the left end. Turn the crew off
+with right-click → *Hero crew*, or `context-hud config squad false`.
 
 ---
 
@@ -139,7 +145,7 @@ anything to your computer that the HUD could read.
   - Show the latest active session / Show every tool
   - Follow tool: stick to one tool
   - Pin a session: stick to one conversation
-  - Compact, Cheerleader, Opacity, Move to top-right corner
+  - Compact, Hero crew, Opacity, Move to top-right corner
   - Open data folder, Quit
 
 ### Commands
@@ -164,7 +170,7 @@ Change these with `context-hud config KEY VALUE`. The open HUD picks up the chan
 |---|---|---|
 | `mode` | `latest` | `latest` = one card for the session you used last · `all` = one row per tool |
 | `compact` | `false` | the one-line view |
-| `cheerleader` | `true` | the pixel-art cheerleader under the numbers |
+| `squad` | `true` | Liam, Pete & Diane, the pixel-art hero crew under the numbers |
 | `follow_source` | `any` | `claude-code`, `codex`, `antigravity` or `hermes` to stick to one tool |
 | `opacity` | `1.0` | how see-through the window is, e.g. `0.85` |
 | `max_age_hours` | `72` | sessions idle longer than this are hidden |
