@@ -12,30 +12,35 @@ from agent_context_hud import paths
 from agent_context_hud.model import Limit, Snapshot, num
 
 _LABELS = {"Current session": "Session", "Current week": "Week"}
-_titles: Dict[Tuple[str, str], Tuple[Optional[str], float]] = {}
+# sessions.source in state.db: "local" = the Hermes desktop app's chats, "cli" = a terminal session.
+_SURFACES = {"local": "desktop", "desktop": "desktop", "cli": "cli", "tui": "cli"}
+_titles: Dict[Tuple[str, str], Tuple[Optional[str], Optional[str], float]] = {}
 
 
-def _title(hermes_home: str, session_id: str) -> Optional[str]:
+def _session_info(hermes_home: str, session_id: str) -> Tuple[Optional[str], Optional[str]]:
+    """(title, source) from Hermes' own session database."""
     if not hermes_home or not session_id:
-        return None
+        return None, None
     key = (hermes_home, session_id)
     hit = _titles.get(key)
-    if hit and time.time() - hit[1] < 30:
-        return hit[0]
-    title = None
+    if hit and time.time() - hit[2] < 30:
+        return hit[0], hit[1]
+    title = source = None
     db = Path(hermes_home) / "state.db"
     if db.exists():
         try:
             con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=0.2)
             try:
-                row = con.execute("SELECT title FROM sessions WHERE id = ?", (session_id,)).fetchone()
-                title = (row[0] or "").strip() or None if row else None
+                row = con.execute("SELECT title, source FROM sessions WHERE id = ?", (session_id,)).fetchone()
+                if row:
+                    title = (row[0] or "").strip() or None
+                    source = (row[1] or "").strip() or None
             finally:
                 con.close()
         except Exception:
-            title = None
-    _titles[key] = (title, time.time())
-    return title
+            title = source = None
+    _titles[key] = (title, source, time.time())
+    return title, source
 
 
 def collect(cutoff: float) -> List[Snapshot]:
@@ -57,6 +62,8 @@ def collect(cutoff: float) -> List[Snapshot]:
         profile = str(d.get("profile") or "")
         provider = str(d.get("provider") or "")
         sid = str(d.get("session_id") or p.stem)
+        title, source = _session_info(str(d.get("hermes_home") or ""), sid)
+        platform = _SURFACES.get(source or "", source) or str(d.get("platform") or "")
         snap = Snapshot(
             source="hermes",
             session_id=sid,
@@ -65,8 +72,8 @@ def collect(cutoff: float) -> List[Snapshot]:
             context_max=int(num(d.get("context_max")) or 0),
             updated_at=updated,
             provider=provider,
-            surface=" · ".join(x for x in (profile, str(d.get("platform") or "")) if x),
-            title=_title(str(d.get("hermes_home") or ""), sid) or "",
+            surface=" · ".join(x for x in (profile, platform) if x),
+            title=title or "",
             cwd=str(d.get("cwd") or ""),
             compact_at=int(num(d.get("compact_at"))) if num(d.get("compact_at")) else None,
             compact_estimated=bool(d.get("compact_at_estimated")),
