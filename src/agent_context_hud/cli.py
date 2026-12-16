@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import os
 import subprocess
@@ -370,7 +371,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     c.add_argument("value", nargs="?")
     c.set_defaults(fn=cmd_config)
     r = sub.add_parser("rename", help="rename the heroes, e.g. rename liam Kenji",
-                       description=cmd_rename.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+                       description=inspect.cleandoc(cmd_rename.__doc__ or ""),
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
     r.add_argument("hero", nargs="?", help="bossing, liam, pete, diane or crew (or a current name)")
     r.add_argument("name", nargs="*", help="the new name (spaces allowed)")
     r.add_argument("--reset", action="store_true", help="back to the default name")
